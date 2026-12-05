@@ -1,0 +1,50 @@
+name: Feature request
+description: 提一个能力/检查/集成建议
+title: '[feat] '
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: 领域
+      options:
+        - 新检查（probe）
+        - recon 能力
+        - 作用域 / 授权
+        - 审计 / 报告
+        - scrapling / REA 集成
+        - CLI / 插件体验
+        - 文档
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决什么问题
+      description: 描述场景，不要只写"加个 XX 检测"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你的方案
+      description: 判据是什么？对照组怎么设计？证据长什么样？
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案 / 已知工具怎么做的
+
+  - type: checkboxes
+    id: contract
+    attributes:
+      label: 设计约束（本仓库硬规则）
+      options:
+        - label: 该能力默认非破坏性，或有明确的 safeOnly 开关
+          required: true
+        - label: 结论可被证据复核（不是纯特征匹配）
+          required: true
+        - label: 不引入运行时 npm 依赖
+          required: true

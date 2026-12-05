@@ -1,0 +1,10 @@
+# dsh-peel Python worker 依赖（全部可选）
+#
+# 基础：仅标准库即可运行（urllib 降级），不需要装任何东西。
+# 推荐：scrapling 提供 TLS 指纹伪装、隐身浏览器与更完整的 CSS 选择器。
+#   Python >= 3.10（0.3+ 的要求）
+#   pip install -r requirements.txt
+#
+scrapling[fetchers]>=0.3,<0.6
+# 需要浏览器渲染 / 截图时再装（体积大，按需）：
+#   scrapling install

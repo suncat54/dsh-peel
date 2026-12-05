@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 240" width="960" height="240" role="img" aria-label="dsh-peel">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#13233b"/>
+    </linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#54d1a8"/>
+      <stop offset="1" stop-color="#7aa2ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="240" rx="20" fill="url(#g)"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.06">
+    <path d="M0 60h960M0 120h960M0 180h960"/>
+    <path d="M120 0v240M240 0v240M360 0v240M480 0v240M600 0v240M720 0v240M840 0v240"/>
+  </g>
+  <g transform="translate(56,58)">
+    <path d="M0 26c22-20 48-26 78-26s56 6 78 26c-22 20-48 26-78 26S22 46 0 26z" fill="none" stroke="url(#a)" stroke-width="3"/>
+    <circle cx="78" cy="26" r="9" fill="url(#a)"/>
+    <path d="M78 35v26" stroke="#54d1a8" stroke-width="3" stroke-linecap="round"/>
+    <path d="M64 61h28" stroke="#54d1a8" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <text x="236" y="96" fill="#e8eef7" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="44" font-weight="700" letter-spacing="1">dsh-peel</text>
+  <text x="236" y="134" fill="#8fa3bf" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="18">scope guard · hash-chained audit · controlled-experiment verification</text>
+  <text x="236" y="166" fill="#5f7697" font-family="ui-monospace,Consolas,monospace" font-size="14">scrapling bridge · REA MCP bridge · SARIF reports</text>
+</svg>

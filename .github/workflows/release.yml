@@ -1,0 +1,49 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布的 tag（例如 v1.0.0）
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 版本一致性
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "package=$PKG tag=$TAG"
+          test "v$PKG" = "$TAG" || { echo "tag 与 package.json 版本不一致"; exit 1; }
+
+      - name: 测试
+        run: npm test
+
+      - name: 打包
+        run: npm pack
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: '*.tgz'
+          body: |
+            安装：`npm i -g ./dsh-peel-${{ github.event.inputs.tag || github.ref_name }}.tgz` 或作为 DSH bundle 安装本仓库。
+
+            完整变更见 [CHANGELOG.md](CHANGELOG.md)。

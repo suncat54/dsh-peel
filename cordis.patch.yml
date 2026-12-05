@@ -1,0 +1,54 @@
+# dsh-peel bundle patch
+#
+# 这一行把插件插入 dsh 的加载器。所有可调项都在 config 里，调用方可以在自己的
+# profile 层 cordis.patch.yml 用同一个 id 覆盖任意字段。
+#
+# 安装：
+#   1. Plugins 面板 → Add plugin → 选本目录；或
+#   2. plugin_manager action=install_bundle target=<绝对路径>；或
+#   3. 手工放进 profile 的 node_modules/dsh-peel 并在 patch 层追加本文件内容。
+#
+# 卸载：删掉 profile patch 里的这一行（或 disable），插件随之卸载；
+#       落盘的 prompt-inject 块用 `peel clean --inject` 摘除。
+
+- insert:
+    - id: peel
+      name: 'dsh-peel'
+      inject: [systemPrompt, tools]
+      config:
+        enabled: true
+
+        # 强度预设：balanced（默认，10 req/s / 并发 8）/ stealth / intense（不限速，仅隔离靶场）
+        preset: balanced
+
+        # 扫描/逆向开关
+        scan:
+          templates: true
+          fuzz: true
+          exploit: true
+          threads: 16
+        rev:
+          enabled: true
+          externalTools: true
+
+        # 工作目录：留空 = 当前会话 cwd（会在这里找 peel.scope.json 与 .peel/）
+        cwd: ''
+        configFile: ''
+
+        # 往系统提示词追加一小段 peel:brief（order 5000），只讲工具边界，不接管官方提示词
+        injectBrief: true
+        sectionOrder: 5000
+
+        # 是否往 $DSH_HOME/prompt-inject.md 写带 PEEL 标记的块（默认关闭，显式 opt-in）
+        persistInject: false
+
+        verbose: false
+
+        # 透传给 lib/config.js 的覆盖项，优先级最高：
+        #   scopeMode: guard | open
+        #   http: {proxy, timeoutMs, ratePerSecond, concurrency}
+        #   probe: {safeOnly, identities}
+        #   scrapling: {python, engine}
+        #   rea: {command, args}
+        overrides:
+          scopeMode: guard

@@ -1,0 +1,104 @@
+# peel 配置示例（复制为仓库根的 peel.config.json）
+#
+# 所有键都可省略，省略即用默认值。环境变量 PEEL_* 优先级高于本文件，
+# DSH 插件 config.overrides 与 CLI 参数优先级最高。
+
+# guard = 只碰 peel.scope.json 里的目标；open = 不校验（自建靶场 / CTF / 已授权演练）
+# 强度预设：balanced（默认，10 req/s / 并发 8）/ stealth / intense（不限速，仅隔离靶场）
+preset: balanced
+
+scopeMode: guard
+scopeFile: peel.scope.json
+dataDir: .peel
+
+audit:
+  enabled: true
+  hashChain: true          # record.hash = sha256(prev + 正文)，verify 能抓出改行/删行
+  maxBytes: 8388608        # 超过即滚动为 audit.jsonl.<ts>.1
+
+http:
+  timeoutMs: 15000
+  retries: 1
+  concurrency: 8
+  maxRedirects: 5
+  maxBodyBytes: 524288     # 512KB，够看页面与接口，不会把内存打满
+  proxy: ''                # http://user:pass@127.0.0.1:8080
+  insecureTLS: false
+  ignoreRobots: true       # 授权评估默认忽略 robots；合规场景设 false 并自行实现 robots 解析
+  verifyRedirectScope: true # 重定向到 scope 外时停止跟随（防跳板）
+  ratePerSecond: 10
+  jitterMs: 0
+  userAgent: ''
+  headers: {}
+
+recon:
+  wordlist: [www, api, dev, test, staging, admin, portal, mail, vpn, git]
+  dirWordlist: [admin, api, login, backup, config, debug, .git/config, .env, robots.txt, sitemap.xml]
+  extensions: [.json, .bak, .zip, .sql, .log]
+  crtsh: true
+  dnsServers: []           # 例如 [1.1.1.1, 8.8.8.8]
+  maxSubdomains: 2000
+  probeConcurrency: 8
+  ports: []                # 必须显式列端口，避免默认扫端口
+
+probe:
+  oastDomain: ''           # 自建公网回调域名；留空用本地 OAST
+  delaySeconds: 5
+  safeOnly: true           # 白帽默认：拦截 upload/creds；需显式关闭
+  proofOnly: true          # 利用只证明存在，不取业务数据
+  identities:              # idor / 越权验证用的两个身份
+    a: { headers: {}, cookies: '' }
+    b: { headers: {}, cookies: '' }
+  jwtSecrets: [secret, changeme, password, test]
+
+evade:
+  enabled: true
+  headerProfiles: [chrome, firefox, safari, mobile]
+  jitterMs: 0
+  encodings: [case, comment, double-url, unicode]
+  chunked: false
+
+scrapling:
+  python: ''               # 留空用 python / python3
+  module: peel_scrapling
+  engine: auto             # auto | http | stealth | playwright
+  headless: true
+  timeoutMs: 45000
+  userAgent: ''
+  proxy: ''
+  obeyRobots: false        # 授权评估默认关；合规采集设 true
+
+rea:
+  command: ''              # 留空自动发现：rea-agents 入口 / PATH 上的 rea
+  args: [mcp]
+  node: ''                 # 跑 rea.mjs 的 node（REA 对 Node 小版本有硬要求）
+  timeoutMs: 45000
+
+scan:
+  templates: true
+  fuzz: true
+  exploit: true
+  paramLimit: 60
+  pathDepth: 2
+  threads: 16
+  templateTimeoutMs: 8000
+
+rev:
+  enabled: true
+  strings: 200
+  minStringLength: 4
+  maxBytes: 268435456
+  externalTools: true
+  outDir: rev
+
+features:
+  rea: true
+  scrapling: true
+  recon: true
+
+report:
+  dir: reports
+  formats: [md, json]      # 可选 sarif / html
+  title: Security Assessment Report
+  client: ''
+  auditor: ''

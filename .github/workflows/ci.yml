@@ -1,0 +1,87 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: node ${{ matrix.node }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['18', '20', '22', '24']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: 语法检查
+        run: npm run check
+
+      - name: 单元测试（离线，自带靶场）
+        run: npm test
+
+  python-worker:
+    name: python worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 编译检查
+        run: python -m compileall -q python/peel_scrapling
+
+      - name: 协议自检（无 Scrapling 也应返回 status）
+        run: |
+          echo '{"op":"status"}' | PYTHONPATH=python python -m peel_scrapling | tee out.json
+          python - <<'PY'
+          import json
+          data = json.load(open('out.json'))
+          assert data['ok'] is True, data
+          assert 'scrapling' in data, data
+          print('worker protocol ok:', data['worker'])
+          PY
+
+  package:
+    name: pack
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-peel-tarball
+          path: '*.tgz'
+          if-no-files-found: error
+
+  docs-links:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 相对链接 / CLI 命令 / 检查项一致性
+        run: node scripts/check-docs.mjs

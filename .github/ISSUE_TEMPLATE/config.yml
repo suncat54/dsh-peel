@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私下报告）
+    url: https://github.com/Suncat54/dsh-peel/security/advisories/new
+    about: 不要在公开 issue 里贴可利用细节
+  - name: 使用问题 / 讨论
+    url: https://github.com/Suncat54/dsh-peel/discussions
+    about: 安装、配置、scope 写法
+  - name: 上游项目
+    url: https://github.com/morluto/rea
+    about: REA 本身的问题请找上游

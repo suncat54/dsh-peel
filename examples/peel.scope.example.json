@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "acme-q4-assessment",
+  "mode": "guard",
+  "targets": [
+    {
+      "host": "example.com",
+      "include": ["*.example.com"],
+      "schemes": ["https"],
+      "ports": [443],
+      "paths": ["*"],
+      "note": "根域与全部子域，仅 443"
+    },
+    {
+      "host": "203.0.113.0/28",
+      "schemes": ["http", "https"],
+      "ports": [80, 443, 8080],
+      "paths": ["*"],
+      "note": "客户给的测试网段（示例文档保留段）"
+    }
+  ],
+  "exclude": ["admin.example.com", "pay.example.com"],
+  "limits": {
+    "maxRequests": 5000,
+    "ratePerSecond": 10,
+    "maxConcurrency": 8,
+    "timeBudgetMs": 3600000
+  },
+  "authorization": {
+    "grantedBy": "security@example.com",
+    "reference": "AUTH-2026-Q4-001",
+    "expiresAt": "2026-12-31",
+    "statement": "客户书面授权，仅限清单内资产的非破坏性验证；不含 DoS 与社会工程。"
+  },
+  "notes": "exclude 里的资产即使被 include 通配覆盖也一律拒绝；到期后 guard 自动拒绝全部请求。"
+}

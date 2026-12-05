@@ -1,0 +1,88 @@
+{
+  "name": "dsh-peel",
+  "version": "3.1.0",
+  "description": "White-hat security workbench for DeepSeek Harness: fail-closed scope guard, evidence-backed verification, template/fuzz scanning, proof-only exploitation, built-in reverse engineering, origin discovery, WAF bypass, asset clustering, passive crawl, HAR import and config baseline audit.",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "bin": {
+    "peel": "bin/peel.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./cli": "./bin/peel.js",
+    "./lib/*": "./lib/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "bin",
+    "lib",
+    "python/peel_scrapling/*.py",
+    "python/README.md",
+    "python/requirements.txt",
+    "cordis.patch.yml",
+    "docs",
+    "examples",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "NOTICE.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "test:watch": "node scripts/test.mjs --watch",
+    "check:docs": "node scripts/check-docs.mjs",
+    "check": "node --check index.js && node --check bin/peel.js && node --check lib/config.js && node --check lib/http.js && node --check lib/probe.js && node --check lib/recon.js && node --check lib/report.js && node --check lib/runtime.js && node --check lib/scope.js && node --check lib/scrapling.js && node --check lib/rea.js && node --check lib/rev.js && node --check lib/templates.js && node --check lib/fuzz.js && node --check lib/exploit.js && node --check lib/evidence.js && node --check lib/baseline.js && node --check lib/crawler.js && node --check lib/har.js && node --check lib/cvss.js && node --check lib/triage.js && node --check lib/vulndb.js && node --check lib/auth.js && node --check lib/bundle.js && node --check lib/origin.js && node --check lib/waf.js && node --check lib/cluster.js",
+    "doctor": "node bin/peel.js doctor",
+    "lint:py": "python -m compileall -q python/peel_scrapling"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "security",
+    "authorized-assessment",
+    "penetration-testing",
+    "recon",
+    "scrapling",
+    "reverse-engineering",
+    "mcp",
+    "audit-ledger",
+    "scope-guard",
+    "rea"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Suncat54/dsh-peel.git"
+  },
+  "homepage": "https://github.com/Suncat54/dsh-peel#readme",
+  "bugs": {
+    "url": "https://github.com/Suncat54/dsh-peel/issues"
+  },
+  "author": "Suncat54",
+  "engines": {
+    "node": ">=18"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dsh": ">=0.2.1-rc.1 <0.3.0",
+      "profiles": [
+        "desktop",
+        "web"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    }
+  }
+}

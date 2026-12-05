@@ -1,0 +1,81 @@
+name: Bug report
+description: 报告可复现的缺陷（不要贴真实客户数据或未授权目标信息）
+title: '[bug] '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请先跑 `peel doctor` 与 `npm test`，并**删掉**任何真实域名、Cookie、Token。
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: `peel` 版本或 commit
+      placeholder: 1.0.0 / abc1234
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: 出问题的面
+      options:
+        - CLI
+        - DSH 插件工具
+        - 作用域 / 授权判定
+        - 审计账本
+        - HTTP 层
+        - recon
+        - probe
+        - scrapling worker
+        - REA 桥
+        - 报告
+        - 文档
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: OS / Node / Python（可选）
+      placeholder: Windows 11 / Node 24.22 / Python 3.12
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 命令或工具调用序列
+      placeholder: |
+        1. peel init --host fixture.test
+        2. peel probe xss --url ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望 vs 实际
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 状态
+      description: `peel doctor`、`peel_status`、报错栈（记得脱敏）
+      render: shell
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我已移除真实目标、凭证与客户数据
+          required: true
+        - label: 这不是"未授权目标打不进去"类问题
+          required: true
