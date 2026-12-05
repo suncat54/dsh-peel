@@ -6,7 +6,7 @@
 
 **剥皮** —— DeepSeek Harness 上的安全评估工作台：可选白名单、哈希链审计、资产梳理、对照实验式验证、Scrapling 抓取桥、REA（MCP）逆向桥。
 
-[![ci](https://github.com/Suncat54/dsh-peel/actions/workflows/ci.yml/badge.svg)](https://github.com/Suncat54/dsh-peel/actions/workflows/ci.yml)
+[![ci](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml/badge.svg)](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D18-3c873a.svg)](package.json)
 [![tests](https://img.shields.io/badge/tests-152%20passing-brightgreen.svg)](#测试)
@@ -59,7 +59,7 @@
 ## 快速开始
 
 ```bash
-git clone https://github.com/Suncat54/dsh-peel.git
+git clone https://github.com/suncat54/dsh-peel.git
 cd dsh-peel
 npm test          # 152 项，离线，自带靶场，不碰外网
 node bin/peel.js init --host your-target.example

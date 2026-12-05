@@ -3,7 +3,7 @@
 ## 开发环境
 
 ```bash
-git clone https://github.com/Suncat54/dsh-peel.git
+git clone https://github.com/suncat54/dsh-peel.git
 cd dsh-peel
 node -v            # >= 18（推荐 20/22/24）
 npm test           # 不需要 npm install：零依赖

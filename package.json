@@ -55,11 +55,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Suncat54/dsh-peel.git"
+    "url": "git+https://github.com/suncat54/dsh-peel.git"
   },
-  "homepage": "https://github.com/Suncat54/dsh-peel#readme",
+  "homepage": "https://github.com/suncat54/dsh-peel#readme",
   "bugs": {
-    "url": "https://github.com/Suncat54/dsh-peel/issues"
+    "url": "https://github.com/suncat54/dsh-peel/issues"
   },
   "author": "Suncat54",
   "engines": {

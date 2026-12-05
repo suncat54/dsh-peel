@@ -44,6 +44,6 @@ jobs:
           generate_release_notes: true
           files: '*.tgz'
           body: |
-            安装：`npm i -g ./dsh-peel-${{ github.event.inputs.tag || github.ref_name }}.tgz` 或作为 DSH bundle 安装本仓库。
+            安装：下载本附件的 tarball 后 `npm i -g ./dsh-peel-<version>.tgz`，或作为 DSH bundle 安装本仓库。
 
             完整变更见 [CHANGELOG.md](CHANGELOG.md)。
