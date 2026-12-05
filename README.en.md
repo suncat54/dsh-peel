@@ -9,7 +9,7 @@
 [![ci](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml/badge.svg)](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D18-3c873a.svg)](package.json)
-[![tests](https://img.shields.io/badge/tests-152%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-160%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -62,7 +62,7 @@ In short: **other tools tell you "possibly vulnerable"; peel gives you the contr
 ```bash
 git clone https://github.com/suncat54/dsh-peel.git
 cd dsh-peel
-npm test          # 152 offline tests, local fixture, no external network
+npm test          # 160 offline tests, local fixture, no external network
 node bin/peel.js init --host your-target.example
 node bin/peel.js doctor
 ```
@@ -266,7 +266,7 @@ dsh-peel/
 │   ├── runtime.js          # assembly facade (shared by plugin and CLI)
 │   └── util.js             # pure functions: hash/match/rate-limit/atomic-write/redact
 ├── python/peel_scrapling/   # optional worker (stdlib works; Scrapling enhances)
-├── test/                    # 152 offline tests + built-in fixture
+├── test/                    # 160 offline tests + built-in fixture
 ├── docs/                    # architecture, CLI, config, scope, reuse, plugin API
 ├── examples/                # scope / config / cordis patch samples
 └── .github/                 # CI, release, issue templates

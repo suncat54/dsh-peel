@@ -9,7 +9,7 @@
 [![ci](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml/badge.svg)](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D18-3c873a.svg)](package.json)
-[![tests](https://img.shields.io/badge/tests-152%20passing-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/tests-160%20passing-brightgreen.svg)](#测试)
 
 </div>
 
@@ -63,7 +63,7 @@
 ```bash
 git clone https://github.com/suncat54/dsh-peel.git
 cd dsh-peel
-npm test          # 152 项，离线，自带靶场，不碰外网
+npm test          # 160 项，离线，自带靶场，不碰外网
 node bin/peel.js init --host your-target.example
 node bin/peel.js doctor
 ```
@@ -271,7 +271,7 @@ dsh-peel/
 │   ├── runtime.js           # 组装门面（插件与 CLI 共用）
 │   └── util.js              # 纯函数：哈希/匹配/限流/原子写/脱敏
 ├── python/peel_scrapling/   # 可选 worker（标准库即可跑，Scrapling 增强）
-├── test/                    # 152 项离线测试 + 自带靶场
+├── test/                    # 160 项离线测试 + 自带靶场
 ├── docs/                    # 架构、CLI、配置、范围、复用、插件 API
 ├── examples/                # scope / config / cordis patch 示例
 └── .github/                 # CI、发布、issue 模板
