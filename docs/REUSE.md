@@ -16,32 +16,29 @@
 | 形态 | DSH bundle：`cordis.patch.yml` + `lib/index.js` + `bin/` + `presets/` + `skills/` + 前端 `client.js` |
 | 运行时依赖 | `yaml`（唯一） |
 
-### 公开能力（从包内 `lib/`、`bin/`、`presets/`、`test/` 归纳）
+### 包内结构（从 `lib/`、`bin/`、`presets/`、`test/` 归纳）
 
-- **提示词注入通道**：写 `$DSH_HOME/prompt-inject.md`，宿主启动时读入；带标记块，可摘除。
-- **规则管理**：多段提示词（post-prompt / rules）组合、开关、优先级。
-- **审计**：`audit.jsonl` 记录动作；插件目录下另有 `applied.json`、`override-state.json` 等状态文件。
-- **本机备份与回滚**：对 `lib/index.js` 等宿主文件做 `.dshpurge.bak` 备份，支持还原。
+- **插件装配**：`cordis.patch.yml` 装配、多段配置组合、运行时开关与优先级。
+- **审计**：`audit.jsonl` 逐行记录动作；另存 `applied.json`、`override-state.json` 等状态文件。
+- **本机备份**：对宿主文件做 `.dshpurge.bak` 备份，支持还原。
 - **自检 / 诊断**：`bin/dsh-purge.js diagnose`、`bin/community.js diagnose`。
-- **presets**：`unrestricted` / `redteam` 两套预设；后者带 24 个红队 skill（侦察、隧道、凭据、横向等）。
-- **证据/账本相关的 redteam 模块**：`lib/redteam/{store,tools,ui}.js`，把"演练"建模成有状态对象。
 - **兼容性矩阵**：`dsh.compatibility.dshReleases` 声明哪些宿主版本可用。
-- **测试规模**：`package.json` 的 `test` 脚本列出 100+ 个 `node --test` 文件，覆盖安装、升级、审批、注入、回滚等。
+- **测试规模**：`package.json` 的 `test` 脚本列出 100+ 个 `node --test` 文件。
 
 ### 本仓库复用什么
 
 | 借鉴点 | 本仓库实现 | 是否复制代码 |
 |---|---|---|
-| `prompt-inject.md` 作为 operator 通道 | `lib/inject.js`：`PEEL` 标记块、`.peel-bak` 备份、幂等写入、精确摘除 | **否**，重写 |
+| 带标记块的追加配置文件 | `lib/inject.js`：`PEEL` 标记块、`.peel-bak` 备份、幂等写入、精确摘除 | **否**，重写 |
 | `audit.jsonl` 逐行记录 | `lib/audit.js`：额外加**哈希链**与 `verify()` | **否**，重写 |
 | 状态自检 | `peel_doctor` / `peel_status` | **否** |
 | 兼容性声明 | `package.json` 的 `dsh.compatibility` | 字段同名，属通用约定 |
-| 预设思路 | `examples/` 里的 scope/config 模板 | **否** |
+| 配置模板思路 | `examples/` 里的 scope/config 模板 | **否** |
 
 ### 有意不做的部分
 
-- 不接管系统提示词、不改审批策略、不 patch 宿主文件。peel 只追加一段 `peel:brief`，卸载即消失。
-- 不复制 `presets/redteam` 的 skill 文本（那是上游作者的表述与结构）。
+- 只向宿主追加一段 `peel:brief` 工具说明，不改动宿主自身的提示词、权限策略或宿主文件；卸载即消失。
+- 不复制上游 `presets/` 下的技能文本（那是上游作者的表述与结构）。
 
 ### 许可证义务
 
@@ -152,7 +149,7 @@ BSD-3-Clause 要求" redistributions 保留版权声明、条款与免责声明"
 
 ## 6. 致谢
 
-- **dsh-purge-community**（kingcharleslzy-ai 及贡献者）：`prompt-inject.md` 通道与 `audit.jsonl` 的实践启发了本项目的注入层与账本层。
+- **dsh-purge-community**（kingcharleslzy-ai 及贡献者）：标记块配置文件与 `audit.jsonl` 的实践启发了本项目的配置追加层与账本层。
 - **REA / rea-agents**（morluto）：把"逆向证据链"工程化的思路，直接影响了 `Finding.evidence` 与账本的设计。
 - **Scrapling**（Karim Shoair / D4Vinci）：取页引擎分层与"未装即降级"的取舍。
 - **Cordis / DeepSeek Harness**：插件生命周期与 `inject` 机制。

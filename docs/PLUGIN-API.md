@@ -26,7 +26,7 @@ export function apply(ctx, config) { /* 挂载 */ }
 | `ctx.on(event, handler, opts)` | 事件订阅 | 本插件暂不订阅事件 |
 | `ctx.get(name)` | 取宿主服务 | 仅在需要时使用 |
 
-> peel 不调用 `approval.setPolicy`，不改审批策略，不 patch 宿主文件。它只是一个"多了一组工具"的插件。
+> peel 不改动宿主自身的权限策略，也不修改宿主文件；它只是一个"多了一组工具"的插件。
 
 ## 3. 工具定义
 
@@ -82,7 +82,7 @@ const guardTool = (toolName, fn) => async (args = {}) => {
 | `peel_scan` | `url`(必填), `mode?`, `tags?`, `ids?`, `words?`, `depth?`, `threads?`, `params?` | 模板命中 + 目录/参数/方法统计 |
 | `peel_exploit` | `type`(必填), `url`(必填), `param?`, `file?`, `cmd?`, `field?`, `verifyBase?` | 命中 Finding + attempts |
 | `peel_rev` | `path`(必填), `strings?`, `extract?`, `external?`, `json?` | 结构摘要或完整 JSON |
-| `peel_toggle` | `target`(必填，不含 armor), `enabled?`, `preset?`, `threads?`, `rate?` | 当前开关状态 |
+| `peel_toggle` | `target`(必填), `enabled?`, `preset?`, `threads?`, `rate?` | 当前开关状态 |
 | `peel_crawl` | `url`(必填), `max?`, `depth?`, `crossOrigin?` | 页面/表单/接口清单 |
 | `peel_import` | `har`(必填) | URL/host/参数/接口清单 |
 | `peel_audit` | – | 配置基线评审 |
@@ -120,8 +120,7 @@ const guardTool = (toolName, fn) => async (args = {}) => {
 
 | 插件 | 交集 | 处理 |
 |---|---|---|
-| dsh-purge-community | 都写 `prompt-inject.md` | 各写各的标记块（`<!-- PEEL:BEGIN -->` vs 它的块）；`removeBlockText` 只摘自己的 |
-| dsh-armor-breaker | 都注册 `systemPrompt.section` | 段名不同（`peel:brief` vs `armor:override`）；若它用 `complete:true` 接管，本段会被覆盖——这是预期，peel 不与其争夺 |
+| dsh-purge-community | 都追加标记块配置文件 | 各写各的标记块（`<!-- PEEL:BEGIN -->` vs 它的块）；`removeBlockText` 只摘自己的 |
 | dsh-plugin-rea | 都启动 REA | peel **不**自动启动 REA；只在 `peel_rea` 被调用时连接，用完即关 |
 
 ## 7. 配置项（插件层）

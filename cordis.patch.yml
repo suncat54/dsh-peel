@@ -35,7 +35,7 @@
         cwd: ''
         configFile: ''
 
-        # 往系统提示词追加一小段 peel:brief（order 5000），只讲工具边界，不接管官方提示词
+        # 向宿主追加一小段 peel:brief（order 5000），只讲工具边界，不改动官方提示词
         injectBrief: true
         sectionOrder: 5000
 

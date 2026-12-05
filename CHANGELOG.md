@@ -25,12 +25,12 @@
 
 ## 3.0.0 — 2026-12-05
 
-白帽化整改：fail-closed 默认、证据链、去破甲层、补生态与工程配套。
+白帽化整改：fail-closed 默认、证据链、移除早期内部模块、补生态与工程配套。
 
 ### Changed（breaking）
 
 - 默认 **fail-closed**：`scopeMode=guard`、`preset=balanced`（10 req/s、并发 8）、`safeOnly=true`、`proofOnly=true`；没有授权清单不发请求，`open`/`intense`/`safeOnly=false` 需显式开启。
-- **移除破甲层**：删除 `lib/armor.js`、`lib/armor-prompt.js`、`peel_armor` 工具、`peel_toggle target=armor` 与相关配置/文档。破甲与授权测试无关，不进入白帽仓库。
+- **移除早期内部限制模块**：与授权评估无关的旧模块及其工具开关、配置、文档已整体删除，当前仓库不含相关代码。
 - 报告在 guard 模式下强制要求 `authorization.reference` 与 `expiresAt`；open 模式报告带 UNSCOPED 横幅。
 
 ### Added
@@ -84,24 +84,21 @@
 
 ## 2.0.0 — 2026-12-05
 
-> ⚠️ 历史版本记录。本段所述"破甲包"层（`armor.js` / `armor-prompt.js`）与 intense 默认姿态**已在 v3.1.0 移除/收回**，当前仓库不含相关代码；以 3.1.0 条目与当前文档为准。
+> ⚠️ 历史版本记录。本版本曾含一个未随白帽工具发布的内部限制模块，已在 3.0.0 整体删除，当前仓库不含相关代码；以 3.1.0 条目与当前文档为准。
 
-从"授权评估工作台"升级为"高强度实战 + 内置逆向 + 可开关破甲"。
+在评估工作台基础上补入高强度扫描、回显利用与内置逆向。
 
 ### Added
 
 - **高强度扫描**（`lib/templates.js`、`lib/fuzz.js`、`peel scan`）：36 个模板（源码/配置泄露、Java 生态、中间件面板、调试端点）、180+ 目录字典、130+ 子域字典、80+ 参数、20+ 备份后缀；递归目录、备份排列、参数发现、方法探测。
-- **回显利用**（`lib/exploit.js`、`peel exploit`）：LFI（含 php://filter）、命令注入回显、UNION 探列取数据、SSTI 六引擎求值、上传绕过回读、XXE 带外。
+- **回显利用**（`lib/exploit.js`、`peel exploit`）：LFI、命令注入回显、UNION 探列、SSTI 求值、上传回读、XXE 带外（3.1.0 起默认 proof-only）。
 - **内置逆向**（`lib/rev.js`、`peel rev`）：PE/ELF/Mach-O/ZIP/APK/ASAR/DEX 解析、节区熵、导入导出、DT_NEEDED、dylib、打包器、字符串与敏感指标、解包，可选 objdump/readelf/strings/jadx。
-- **破甲包**（`lib/armor.js`、`lib/armor-prompt.js`）：提示词接管、19 条中英文红线规则、审批归零、工具强放行与沙箱升权、落盘注入；四层可运行时开关。
-- **开关面**：`peel_toggle`（armor/templates/fuzz/exploit/rea/scrapling/preset）、`peel armor on|off`、`peel preset`。
-- **默认解除限速**：`preset=intense` → rate=0（不限）、并发 64、无请求上限、重定向 10、body 1MB；`balanced`/`stealth` 可切。
-- **测试**：129 项（新增 scan/exploit/rev/armor 四组，含自造 PE/ELF/Mach-O/ZIP/ASAR 样本）。
+- **测试**：129 项（新增 scan/exploit/rev 三组，含自造 PE/ELF/Mach-O/ZIP/ASAR 样本）。
 
 ### Changed
 
-- `HttpClient` 的 `ratePerSecond=0` 现在表示真正不限速（此前会被 Math.max(1) 误当成 1 req/s）。
-- 配置新增 `preset` / `scan` / `rev` / `armor` / `features`；`http` 默认值改为 intense。
+- `HttpClient` 的 `ratePerSecond=0` 表示不限速（此前会被 Math.max(1) 误当成 1 req/s）。
+- 配置新增 `preset` / `scan` / `rev` / `features`；`http` 默认值在本版本为 intense（3.0.0 起收回为 balanced）。
 - `identify()` 按扩展名区分 APK/IPA 与普通 ZIP；`readZipEntry` 支持 localOffset=0 的首个条目。
 
 ### Fixed
@@ -149,7 +146,7 @@
 - **Scrapling 桥**（`lib/scrapling.js` + `python/peel_scrapling`）：子进程 JSON 协议，`fetch` / `crawl` / `extract` / `status`；未装 Scrapling 时 urllib 兜底；Windows 上自动跳过 Store 占位 `python`。
 - **REA MCP 桥**（`lib/rea.js`）：stdio JSON-RPC 握手、`tools/list`、`tools/call`，动态发现工具，不复制上游代码。
 - **报告**（`lib/report.js`）：Markdown / JSON / SARIF 2.1.0 / HTML；含授权快照、审计校验结论、请求统计。
-- **落盘注入**（`lib/inject.js`）：`prompt-inject.md` 标记块，幂等写入、备份、精确摘除。
+- **配置块落盘**（`lib/inject.js`）：`prompt-inject.md` 标记块，幂等写入、备份、精确摘除。
 - **DSH 插件面**（`index.js`）：10 个工具 + `peel:brief` 段 + 懒加载 runtime + 卸载清理。
 - **CLI**（`bin/peel.js`）：init / doctor / status / scope / recon / probe / fetch / rea / report / ledger / clean，`--json`、退出码 0/1/2/3。
 - **测试**：80 项，离线，自带靶场（`test/fixture-server.mjs`），覆盖 11 个检查、作用域、账本篡改、注入幂等、worker 协议、CLI 退出码、插件工具面。

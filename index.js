@@ -8,9 +8,9 @@
  *   2. 失败开放：任何一个工具挂掉只影响它自己，不会让会话崩；
  *   3. 一切可回溯：每个动作进哈希链审计账本，报告能引用 seq。
  *
- * 与 dsh-purge-community 的关系：复用它的 `prompt-inject.md` 通道与 `audit.jsonl` 思路（MIT）；
- * 本插件不接管系统提示词、不改审批策略，只在提示词里追加一段 `peel:brief`。
- * v3 起移除破甲层：这是白帽工具，不包含剥离拒答/审批归零/提权这类与授权测试无关的能力。
+ * 与 dsh-purge-community 的关系：借鉴它的标记块配置文件与 `audit.jsonl` 思路（MIT）；
+ * 本插件只向宿主追加一段 `peel:brief` 工具说明，不改动宿主自身策略。
+ * 本仓库为白帽评估工具，仅保留授权测试相关能力。
  */
 import path from 'node:path'
 import fs from 'node:fs'

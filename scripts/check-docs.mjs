@@ -70,7 +70,7 @@ const cliCommands = new Set([
   'version',
 ])
 // 已在 Roadmap 里声明、或已移除但历史 CHANGELOG 仍会提到的命令
-const plannedCommands = new Set(['replay', 'armor'])
+const plannedCommands = new Set(['replay'])
 
 for (const file of files) {
   const text = readFileSync(file, 'utf8')

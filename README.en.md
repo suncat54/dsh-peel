@@ -15,6 +15,8 @@
 
 ---
 
+> ⚠️ **Authorization first** : use this tool only against systems you own, or have **written authorization** to assess. Scanning, probing, exploiting, or bypassing controls on an unauthorized target is illegal; the responsibility lies with the operator. The tool ships with `guard` scope, rate limiting, and `proof-only` on by default; relaxing any of these requires explicit configuration.
+
 ## What it is
 
 A toolkit that breaks "security assessment within authorization" into reproducible steps:
@@ -42,7 +44,7 @@ A toolkit that breaks "security assessment within authorization" into reproducib
 | **WAF fingerprint & bypass** | 14 vendors (CF/Akamai/Imperva/F5/AWS/ModSecurity/SafeDog/SafeLine/Alibaba/Tencent…) + encoded-variant testing | `lib/waf.js` |
 | **Asset clustering** | Page-fingerprint clustering (same template/JS/favicon) + incremental crt.sh monitoring for new subdomains | `lib/cluster.js` |
 | **Report** | Markdown / JSON / SARIF 2.1.0 / HTML, with authorization snapshot and audit verdict | `lib/report.js` |
-| **Persist injection** | Reuse the `$DSH_HOME/prompt-inject.md` operator channel; writes only a marked `PEEL` block that can be removed precisely | `lib/inject.js` |
+| **Marked config block** | Writes a `PEEL` marked block to `$DSH_HOME/prompt-inject.md` that can be removed precisely; opt-in, off by default | `lib/inject.js` |
 
 In short: **other tools tell you "possibly vulnerable"; peel gives you the control group, the evidence, and a ledger sequence number you can cite in the report.**
 

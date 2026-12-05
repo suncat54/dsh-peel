@@ -16,7 +16,7 @@ Licensed under the MIT License (see LICENSE).
 - 许可证：MIT
 - 作者：kingcharleslzy-ai 及贡献者（原始 dsh-purge 作者：小杨 / YuJunZhiXue）
 - 参考内容：
-  - 以 `$DSH_HOME/prompt-inject.md` 作为 operator 注入通道的做法；
+  - 以带标记块的本地配置文件追加工具说明的做法；
   - 以 `audit.jsonl` 逐行记录插件动作的做法；
   - `dsh.compatibility` 兼容性声明与 preset 的组织方式。
 - 说明：`lib/inject.js` 与 `lib/audit.js` 为独立实现（后者增加了哈希链与全量校验），未复制上游代码或文本。
