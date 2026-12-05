@@ -131,7 +131,7 @@ plugin_manager  action=install_bundle  target="C:\\path\\to\\dsh-peel"
 | `peel_recon` | 含 `origin` 动作：自动找源站 |
 | `peel_report` | 生成 md/json/sarif/html |
 | `peel_ledger` | `verify` / `tail` / `stats` |
-| `peel_clean` | 覆写删除本地产物、摘除注入块 |
+| `peel_clean` | 覆写删除本地产物、摘除 PEEL 标记块 |
 | `peel_doctor` | 环境自检（Node/Python/Scrapling/REA/OAST/DNS/账本） |
 
 ## 三个"接线"细节
@@ -285,7 +285,7 @@ npm run check   # 全部源文件语法检查
 npm run lint:py # Python worker 编译检查
 ```
 
-测试自带一台"故意有洞"的靶场（`test/fixture-server.mjs`），覆盖：反射 XSS、布尔/时间盲注、SSRF 回连、水平越权、403 绕过矩阵、JWT 弱密钥、路径穿越、上传回读、开放重定向、弱口令、安全响应头、账本篡改检测、作用域拒绝、重定向越界、body 截断、Cookie 罐、配置校验、报告四格式、注入块幂等、Python worker 协议、CLI 退出码、插件工具面。
+测试自带一台"故意有洞"的靶场（`test/fixture-server.mjs`），覆盖：反射 XSS、布尔/时间盲注、SSRF 回连、水平越权、403 绕过矩阵、JWT 弱密钥、路径穿越、上传回读、开放重定向、弱口令、安全响应头、账本篡改检测、作用域拒绝、重定向越界、body 截断、Cookie 罐、配置校验、报告四格式、配置块幂等、Python worker 协议、CLI 退出码、插件工具面。
 
 **不需要外网，也不需要任何真实资产。**
 
@@ -295,7 +295,7 @@ npm run lint:py # Python worker 编译检查
 
 | 上游 | 版本/许可证 | 集成方式 | 本仓库义务 |
 |---|---|---|---|
-| [dsh-purge-community](https://github.com/kingcharleslzy-ai/dsh-purge) | 1.7.26 / MIT | 借鉴 `prompt-inject.md` 通道与 `audit.jsonl` 思路，**独立重写** | 无（在 NOTICE 致谢） |
+| [dsh-purge-community](https://github.com/kingcharleslzy-ai/dsh-purge) | 1.7.26 / MIT | 借鉴标记块配置文件与 `audit.jsonl` 思路，**独立重写** | 无（在 NOTICE 致谢） |
 | [rea-agents](https://github.com/morluto/rea) | 7.0.0 / MIT | MCP stdio 协议调用，不 import、不分发 | 无（在 NOTICE 致谢） |
 | [Scrapling](https://github.com/D4Vinci/Scrapling) | 0.3.x / BSD-3-Clause | Python 子进程 + JSON 协议，可选依赖 | 保留上游版权声明（见 NOTICE） |
 

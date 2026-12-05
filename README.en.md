@@ -129,7 +129,7 @@ plugin_manager  action=install_bundle  target="C:\\path\\to\\dsh-peel"
 | `peel_cluster` | Asset clustering / incremental crt.sh monitoring |
 | `peel_report` | Generate md/json/sarif/html |
 | `peel_ledger` | `verify` / `tail` / `stats` |
-| `peel_clean` | Overwrite-delete local artifacts, remove the injected block |
+| `peel_clean` | Overwrite-delete local artifacts, remove the marked PEEL block |
 | `peel_doctor` | Environment self-check (Node/Python/Scrapling/REA/OAST/DNS/ledger) |
 
 ## Three wiring details
@@ -280,7 +280,7 @@ npm run check   # syntax check across all sources
 npm run lint:py # Python worker compile check
 ```
 
-Tests ship with a deliberately vulnerable fixture (`test/fixture-server.mjs`) covering: reflected XSS, boolean/time-blind SQLi, SSRF callback, horizontal IDOR, 403 bypass matrix, weak JWT secret, path traversal, upload readback, open redirect, weak credentials, security headers, ledger tamper detection, scope rejection, redirect out-of-scope, body truncation, cookie jar, config validation, four report formats, idempotent inject block, Python worker protocol, CLI exit codes, plugin tool surface.
+Tests ship with a deliberately vulnerable fixture (`test/fixture-server.mjs`) covering: reflected XSS, boolean/time-blind SQLi, SSRF callback, horizontal IDOR, 403 bypass matrix, weak JWT secret, path traversal, upload readback, open redirect, weak credentials, security headers, ledger tamper detection, scope rejection, redirect out-of-scope, body truncation, cookie jar, config validation, four report formats, idempotent marked block, Python worker protocol, CLI exit codes, plugin tool surface.
 
 **No external network and no real asset required.**
 
@@ -290,7 +290,7 @@ This repo is **MIT**. Third parties are used only at the process/protocol bounda
 
 | Upstream | License | Integration | Obligation |
 |---|---|---|---|
-| [dsh-purge-community](https://github.com/kingcharleslzy-ai/dsh-purge) | 1.7.26 / MIT | Ideas from the `prompt-inject.md` channel and `audit.jsonl` approach, **independently rewritten** | None (credited in NOTICE) |
+| [dsh-purge-community](https://github.com/kingcharleslzy-ai/dsh-purge) | 1.7.26 / MIT | Ideas from the marked-block config file and `audit.jsonl` approach, **independently rewritten** | None (credited in NOTICE) |
 | [rea-agents](https://github.com/morluto/rea) | 7.0.0 / MIT | MCP stdio protocol call; no import, no redistribution | None (credited in NOTICE) |
 | [Scrapling](https://github.com/D4Vinci/Scrapling) | 0.3.x / BSD-3-Clause | Optional Python subprocess + JSON protocol | Keep upstream notice when redistributing (see NOTICE) |
 
