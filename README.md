@@ -310,6 +310,7 @@ npm run lint:py # Python worker 编译检查
 - 回显利用（`peel exploit`）会真的读文件、执行命令、写上传文件；只在授权窗口内使用，并确认回滚方案。
 - `ignoreRobots` 默认 `true`（授权评估场景），但这不代表可以无视目标站点的服务条款与当地法律；合规场景请设 `false` 并自行实现 robots 解析。
 - 本工具会在本地写 `.peel/`（账本、发现、报告）。涉及敏感客户时，用 `peel clean --all` 覆写删除，或把 `dataDir` 指到加密卷。
+- 完整的法律授权、双用途滥用、各模块副作用、开关风险、数据留存与免责声明，见 [RISKS.md](RISKS.md)。
 
 ## Roadmap
 

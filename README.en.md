@@ -305,6 +305,7 @@ See [docs/REUSE.md](docs/REUSE.md). This repo contains no GPL/AGPL code.
 - Echo exploitation (`peel exploit`) really reads files, runs commands, and writes uploaded files; use it only inside an authorized window and confirm the rollback plan.
 - `ignoreRobots` defaults to `true` (authorized-assessment scenario), but this does not override the target's terms of service or local law; set it `false` and implement robots parsing yourself for compliant crawling.
 - This tool writes `.peel/` locally (ledger, findings, reports). For sensitive clients, overwrite-delete with `peel clean --all`, or point `dataDir` at an encrypted volume.
+- For the full legal/authorization, dual-use, per-module side-effect, switch, and data-retention risks, plus the disclaimer, see [RISKS.en.md](RISKS.en.md).
 
 ## Roadmap
 
