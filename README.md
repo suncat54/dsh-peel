@@ -27,7 +27,7 @@
 | **审计账本** | 每个动作一行 JSONL，`hash = sha256(prev + 正文)`，改行/删行都能被 `verify` 抓出来 | `lib/audit.js` |
 | **请求层** | 零依赖 HTTP 客户端：Cookie 罐、gzip/br、代理（含 CONNECT 隧道）、重定向二次校验、响应体截断、UA 轮换、抖动 | `lib/http.js` |
 | **资产梳理** | DNS/子域（字典 + crt.sh）、指纹、目录探测（404 基线）、JS 接口/参数/疑似密钥提取、端口（须显式给端口） | `lib/recon.js` |
-| **验证器** | xss / sqli / ssrf / idor / authbypass / jwt / traversal / upload / openredirect / creds / headers，全部"对照组 → 结论" | `lib/probe.js` |
+| **验证器** | xss / sqli / ssrf / idor / authbypass / jwt / traversal / upload / openredirect / graphql / creds / headers，全部"对照组 → 结论" | `lib/probe.js` |
 | **抓取桥** | Scrapling 能力集：fetch（selector/markdown/cookies）、crawl、extract、session、screenshot、status；未安装则降级内置客户端 | `lib/scrapling.js` + `python/` |
 | **逆向桥** | REA 能力集：open/overview/list/strings/analyze/pseudo/xrefs/inspect/extract/web/bundle/triage/evidence；MCP 协议，不 import 上游代码 | `lib/rea.js` |
 | **内置逆向** | PE/ELF/Mach-O/ZIP/APK/ASAR/DEX 解析：节区、导入导出、依赖、熵、打包器、字符串与敏感指标；可解包、可调 objdump/readelf/jadx | `lib/rev.js` |
@@ -262,7 +262,7 @@ dsh-peel/
 │   ├── http.js              # 零依赖 HTTP 客户端（Cookie/代理/重定向/截断）
 │   ├── evade.js             # 指纹档、载荷编码器、痕迹清理
 │   ├── recon.js             # 资产梳理
-│   ├── probe.js             # 12 个对照实验式检查
+│   ├── probe.js             # 13 个对照实验式检查
 │   ├── oast.js              # 本地带外回调收集器
 │   ├── scrapling.js         # Python worker 桥（子进程 JSON 协议）
 │   ├── rea.js               # MCP stdio 客户端
@@ -314,7 +314,7 @@ npm run lint:py # Python worker 编译检查
 
 ## Roadmap
 
-- [ ] `probe graphql` —— 内省与字段级授权比对
+- [x] `probe graphql` —— 内省暴露检测（字段级授权比对待补）
 - [ ] `probe race` —— 并发竞态（限额、优惠券）
 - [ ] `recon cloud` —— S3/OSS/Azure Blob 命名枚举（只读 HEAD）
 - [ ] SARIF 上传到 GitHub Code Scanning 的 Action 封装

@@ -105,3 +105,16 @@ test('重定向到域外时被作用域拦截', async () => {
     await fx.close()
   }
 })
+
+test('dry-run：不联网，返回计划响应', async () => {
+  const { rt } = await makeRuntime({ dryRun: true })
+  try {
+    const res = await rt.http.get('http://127.0.0.1:1/nope')
+    assert.equal(res.dryRun, true)
+    assert.equal(res.status, 0)
+    assert.equal(res.text, '')
+    assert.equal(res.length, 0)
+  } finally {
+    await rt.dispose()
+  }
+})

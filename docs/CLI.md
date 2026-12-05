@@ -13,6 +13,7 @@
 | `--verbose` | 把内部日志打到 stderr |
 | `--scope-mode guard\|open` | 覆盖配置里的模式 |
 | `--proxy <url>` | `http://user:pass@host:port` |
+| `--dry-run` | 只记录将要发出的请求，不真正联网（授权前核对范围用） |
 | `--force` | 跳过"scope 文件必须存在"的前置检查（仍然按 guard 规则判定） |
 
 ## 退出码
@@ -97,6 +98,7 @@ peel probe authbypass   --url https://acme.test/admin
 peel probe jwt          --url https://acme.test/me --token eyJ...
 peel probe traversal    --url 'https://acme.test/dl?file=x' --param file
 peel probe openredirect --url 'https://acme.test/go?next=/' --param next
+peel probe graphql      --url https://acme.test/graphql
 peel probe upload --safe-only=false --url https://acme.test/upload --field file
 peel probe creds  --safe-only=false --url https://acme.test/login
 peel probe headers,xss,sqli --url '...' --param q      # 逗号分隔批跑
@@ -114,6 +116,7 @@ peel probe headers,xss,sqli --url '...' --param q      # 逗号分隔批跑
 | `traversal` | ✅ | – | 响应含 `root:x:0:0` 或 `[fonts]` |
 | `upload` | – | ✅ | 上传后匿名回读 marker |
 | `openredirect` | ✅ | – | `Location` 指向外部域 |
+| `graphql` | – | – | 内省查询返回 `__schema`（类型/查询入口可读） |
 | `waf` | – | – | 6 个必拦载荷 + 响应头/拦截页特征 |
 | `waf-bypass` | ✅ | – | 原始载荷被拦、编码变体没被拦 |
 | `creds` | – | ✅ | 登录跳转/关键字命中 |

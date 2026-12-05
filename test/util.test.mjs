@@ -75,6 +75,18 @@ test('redact 打码常见凭证', () => {
   assert.ok(s.includes('***'))
 })
 
+test('redact 覆盖代理授权 / API Key / access_token / Set-Cookie', () => {
+  const s = redact(
+    'Proxy-Authorization: Basic dXNlcjpwYXNz\nX-API-Key: kebab-secret\nX-Auth-Token: tok-9876\naccess_token=tok-abc\nSet-Cookie: session=sid-xyz',
+  )
+  assert.ok(!s.includes('dXNlcjpwYXNz'))
+  assert.ok(!s.includes('kebab-secret'))
+  assert.ok(!s.includes('tok-9876'))
+  assert.ok(!s.includes('tok-abc'))
+  assert.ok(!s.includes('sid-xyz'))
+  assert.ok(s.includes('***'))
+})
+
 test('truncate 标注裁剪长度', () => {
   assert.equal(truncate('abcdef', 3).startsWith('abc'), true)
   assert.ok(truncate('abcdef', 3).includes('truncated'))

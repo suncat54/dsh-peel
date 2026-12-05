@@ -70,6 +70,19 @@ test('空 scope 在 guard 模式下拒绝一切', () => {
   assert.equal(g.check('https://example.com/').reason, 'empty-scope')
 })
 
+test('拒绝非 http/https 协议', () => {
+  const g = guard({ targets: [{ host: 'example.com' }] })
+  assert.equal(g.check('file:///etc/passwd').allowed, false)
+  assert.equal(g.check('file:///etc/passwd').reason, 'non-http-scheme:file')
+  assert.equal(g.check('gopher://example.com/').allowed, false)
+})
+
+test('非法 URL 被拒绝', () => {
+  const g = guard({ targets: [{ host: 'example.com' }] })
+  assert.equal(g.check('not a url').allowed, false)
+  assert.equal(g.check('not a url').reason, 'invalid-url')
+})
+
 test('scopeTemplate 结构完整', () => {
   const t = scopeTemplate({ host: 'acme.test', reference: 'AUTH-9' })
   assert.equal(t.targets[0].host, 'acme.test')

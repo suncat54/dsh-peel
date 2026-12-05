@@ -18,7 +18,7 @@ async function setup(overrides = {}) {
 }
 
 test('检查注册表完整', () => {
-  for (const name of ['xss', 'sqli', 'ssrf', 'idor', 'authbypass', 'jwt', 'traversal', 'upload', 'openredirect', 'creds', 'headers']) {
+  for (const name of ['xss', 'sqli', 'ssrf', 'idor', 'authbypass', 'jwt', 'traversal', 'upload', 'openredirect', 'graphql', 'creds', 'headers']) {
     assert.ok(CHECKS[name], `缺少 ${name}`)
   }
 })
@@ -123,6 +123,20 @@ test('openredirect：Location 指向域外', async () => {
     const r = await runCheck('openredirect', rt.probeCtx, { url: `${fx.base}/redirect?next=/`, param: 'next' })
     assert.equal(r.ok, true)
     assert.equal(r.findings[0].severity, 'medium')
+  } finally {
+    await rt.dispose()
+    await fx.close()
+  }
+})
+
+test('graphql：内省开启时报告 schema 可读', async () => {
+  const { fx, rt } = await setup()
+  try {
+    const r = await runCheck('graphql', rt.probeCtx, { url: `${fx.base}/graphql` })
+    assert.equal(r.ok, true)
+    assert.equal(r.findings[0].check, 'graphql')
+    assert.equal(r.findings[0].confidence, 'confirmed')
+    assert.ok(r.observed.typeCount >= 1)
   } finally {
     await rt.dispose()
     await fx.close()

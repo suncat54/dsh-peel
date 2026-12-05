@@ -128,6 +128,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (flags.proxy) overrides.http = { ...(overrides.http || {}), proxy: String(flags.proxy) }
   if (flags.quiet) overrides.quiet = true
   if (flags.audit === 'false') overrides.audit = { enabled: false }
+  if (flags['dry-run']) overrides.dryRun = true
 
   // 默认走配置里的 guard：有清单才放行；open 需显式 --scope-mode open
   const scopeRequired = false
@@ -138,6 +139,8 @@ export async function main(argv = process.argv.slice(2)) {
     log: bool(flags.verbose) ? (m) => console.error(`[peel] ${m}`) : () => {},
     scopeRequired: scopeRequired && !bool(flags.force),
   })
+
+  for (const w of rt.cfg.__warnings || []) console.error(`[peel] 配置告警: ${w}`)
 
   // fail-closed：guard 模式下没有清单就不发网络请求
   const networkCommands = new Set(['recon', 'probe', 'scan', 'exploit', 'waf', 'cluster', 'cve', 'login'])

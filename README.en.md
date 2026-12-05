@@ -27,7 +27,7 @@ A toolkit that breaks "security assessment within authorization" into reproducib
 | **Audit ledger** | One JSONL line per action, `hash = sha256(prev + body)`; `verify` detects edited, removed, or reordered lines | `lib/audit.js` |
 | **HTTP layer** | Zero-dependency client: cookie jar, gzip/br, proxy ( incl. CONNECT tunnel), redirect re-validation, body cap, UA rotation, jitter | `lib/http.js` |
 | **Recon** | DNS/subdomains (wordlist + crt.sh), fingerprinting, directory probing (404 baseline), JS endpoint/parameter/secret extraction; ports must be listed explicitly | `lib/recon.js` |
-| **Probes** | xss / sqli / ssrf / idor / authbypass / jwt / traversal / upload / openredirect / creds / headers — all "control group → conclusion" | `lib/probe.js` |
+| **Probes** | xss / sqli / ssrf / idor / authbypass / jwt / traversal / upload / openredirect / graphql / creds / headers — all "control group → conclusion" | `lib/probe.js` |
 | **Fetch bridge** | Scrapling capability set: fetch (selector/markdown/cookies), crawl, extract, session, screenshot, status; falls back to the built-in client when Scrapling is absent | `lib/scrapling.js` + `python/` |
 | **REA bridge** | REA capability set: open/overview/list/strings/analyze/pseudo/xrefs/inspect/extract/web/bundle/triage/evidence; MCP protocol, no upstream code imported | `lib/rea.js` |
 | **Built-in RE** | PE/ELF/Mach-O/ZIP/APK/ASAR/DEX parsing: sections, imports/exports, dependencies, entropy, packers, strings and sensitive indicators; unpack; delegate to objdump/readelf/jadx | `lib/rev.js` |
@@ -257,7 +257,7 @@ dsh-peel/
 │   ├── http.js              # zero-dependency HTTP client (cookies/proxy/redirect/cap)
 │   ├── evade.js             # header profiles, payload encoders, artifact cleanup
 │   ├── recon.js            # asset recon
-│   ├── probe.js            # 11 control-group probes
+│   ├── probe.js            # 13 control-group probes
 │   ├── oast.js             # local out-of-band callback collector
 │   ├── scrapling.js        # Python worker bridge (subprocess JSON protocol)
 │   ├── rea.js              # MCP stdio client
@@ -309,7 +309,7 @@ See [docs/REUSE.md](docs/REUSE.md). This repo contains no GPL/AGPL code.
 
 ## Roadmap
 
-- [ ] `probe graphql` — introspection and field-level authorization comparison
+- [x] `probe graphql` — introspection exposure detection (field-level authorization comparison pending)
 - [ ] `probe race` — concurrency race conditions (quotas, coupons)
 - [ ] `recon cloud` — S3/OSS/Azure Blob name enumeration (read-only HEAD)
 - [ ] GitHub Code Scanning Action wrapper for SARIF upload

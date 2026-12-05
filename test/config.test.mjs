@@ -60,3 +60,31 @@ test('resolveDataPaths 落在 cwd 下', () => {
   assert.ok(p.reportDir.endsWith('reports'))
   assert.ok(p.scopeFile.endsWith('peel.scope.json'))
 })
+
+test('默认 dryRun 关闭且无风险告警', () => {
+  const cfg = validateConfig(deepMerge({}, DEFAULT_CONFIG))
+  assert.equal(cfg.dryRun, false)
+  assert.deepEqual(cfg.__warnings, [])
+})
+
+test('PEEL_DRY_RUN 环境变量解析为布尔', () => {
+  assert.equal(envOverrides({ PEEL_DRY_RUN: 'true' }).dryRun, true)
+  assert.equal(envOverrides({ PEEL_DRY_RUN: 'false' }).dryRun, false)
+})
+
+test('危险旋钮进入 __warnings', () => {
+  const cfg = deepMerge(deepMerge({}, DEFAULT_CONFIG), {
+    scopeMode: 'open',
+    preset: 'intense',
+    probe: { safeOnly: false, proofOnly: false },
+    http: { insecureTLS: true, ratePerSecond: 0 },
+  })
+  validateConfig(cfg)
+  const joined = cfg.__warnings.join(' | ')
+  assert.ok(joined.includes('scopeMode=open'))
+  assert.ok(joined.includes('preset=intense'))
+  assert.ok(joined.includes('safeOnly=false'))
+  assert.ok(joined.includes('proofOnly=false'))
+  assert.ok(joined.includes('insecureTLS=true'))
+  assert.ok(joined.includes('ratePerSecond=0'))
+})

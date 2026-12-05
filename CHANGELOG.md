@@ -2,6 +2,23 @@
 
 遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## Unreleased
+
+护栏与脱敏加固，补充 GraphQL 只读探测。
+
+### Added
+
+- **GraphQL 探测**（`checkGraphql`）：内省查询只读枚举类型与 queryType，命中出 low/confirmed；注册表第 13 项检查。
+- **dry-run 模式**：`dryRun` / `PEEL_DRY_RUN` / `--dry-run` 开启时不联网，只记录计划中的请求并返回合成响应，用于授权前核对范围。
+- 配置校验末尾汇总 `__warnings`：open/intense/放开只读证明/跳过 TLS 校验/限速为 0 等显式放宽项都会产生中文告警。
+- baseline 增加 `preset` 检查：`intense` 不通过基线。
+
+### Changed
+
+- **作用域守卫**：非 http/https scheme、空 host 直接拒绝（防御性分支）。
+- **脱敏扩充**：`Proxy-Authorization`、`X-Api-Key`、`X-Auth-Token`、`Set-Cookie`、`apikey`/`access_token` 参数整行/值打码；证据落档前先过脱敏再截断。
+- 测试 +9（graphql、scheme/host、dry-run、代理/API Key/令牌/Set-Cookie 脱敏、配置告警、preset 基线），总计 160。
+
 ## 3.1.0 — 2026-12-05
 
 补齐全交付链：分级、CVSS、CVE 关联、会话、证据归档、交付包与复测。
