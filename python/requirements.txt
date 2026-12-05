@@ -5,6 +5,6 @@
 #   Python >= 3.10（0.3+ 的要求）
 #   pip install -r requirements.txt
 #
-scrapling[fetchers]>=0.3,<0.6
+scrapling[fetchers]>=0.5.2,<0.6
 # 需要浏览器渲染 / 截图时再装（体积大，按需）：
 #   scrapling install
