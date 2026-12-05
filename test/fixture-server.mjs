@@ -27,7 +27,14 @@ export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
   const server = http.createServer(async (req, res) => {
     state.requests += 1
     state.lastHeaders = req.headers
-    const url = new URL(req.url, `http://${host}:${server.address()?.port || port}`)
+    let url
+    try {
+      url = new URL(req.url, `http://${host}:${server.address()?.port || port}`)
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('bad request url')
+      return
+    }
     const send = (status, body, headers = {}) => {
       res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...headers })
       res.end(body)

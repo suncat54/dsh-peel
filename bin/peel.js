@@ -42,6 +42,7 @@ import { parseHar, summarizeHar } from '../lib/har.js'
 import { auditConfig, summarizeAudit } from '../lib/baseline.js'
 import { loadTemplates } from '../lib/templates.js'
 import { detectVulns, summarizeVulns } from '../lib/vulndb.js'
+import { runAssessment } from '../lib/assessment.js'
 import { TriageStore, triageFile, STATES } from '../lib/triage.js'
 import { formLogin, saveAuth, loadAuthFile, applyAuth } from '../lib/auth.js'
 import { exportBundle, readBundleFindings, diffFindings, summarizeDiff } from '../lib/bundle.js'
@@ -143,7 +144,7 @@ export async function main(argv = process.argv.slice(2)) {
   for (const w of rt.cfg.__warnings || []) console.error(`[peel] 配置告警: ${w}`)
 
   // fail-closed：guard 模式下没有清单就不发网络请求
-  const networkCommands = new Set(['recon', 'probe', 'scan', 'exploit', 'waf', 'cluster', 'cve', 'login'])
+  const networkCommands = new Set(['audit', 'recon', 'probe', 'scan', 'exploit', 'waf', 'cluster', 'cve', 'login', 'crawl'])
   const fetchOnline = command === 'fetch' && !['status', 'extract'].includes(String(flags.action || ''))
   const needsScope = networkCommands.has(command) || fetchOnline
   if (needsScope && rt.guard.mode !== 'open' && !rt.guard.scope.targets.length) {
@@ -170,6 +171,8 @@ export async function main(argv = process.argv.slice(2)) {
         return await cmdDoctor(rt, out)
       case 'scope':
         return await cmdScope(rt, out, sub, positional[2])
+      case 'audit':
+        return await cmdAudit(rt, out, sub || positional[2], flags)
       case 'recon':
         return await cmdRecon(rt, out, sub, positional[2], flags)
       case 'scan':
@@ -228,6 +231,7 @@ const HELP = `peel — 授权范围内的安全评估工作台
   peel doctor                                   环境自检
   peel status                                   JSON 状态（scope/账本/http/scrapling/REA）
   peel scope show | check <url> | validate      作用域
+  peel audit <url|host> [--max 100] [--depth 2] [--report]   一键只读审计（指纹→收录→暴露面→无参数探测），不跑破坏性检查
   peel recon fingerprint <url|host>             指纹 + 安全头 + 页面资产摘要
   peel recon subdomains <domain>                字典枚举 + crt.sh
   peel recon crtsh <domain>                     仅证书透明日志
@@ -604,6 +608,79 @@ async function cmdRea(rt, out, action, flags) {
   out.print(result.triage ? { triage: result.triage, via: result.meta?.via } : result.res)
   if (result.triage) return result.triage.errors?.length ? 1 : 0
   return result.res.isError ? 1 : 0
+}
+
+// 一键只读审计：指纹 → 收录 → 暴露面模板 → 无参数只读探测；不跑破坏性检查与利用。
+async function cmdAudit(rt, out, target, flags) {
+  const raw = target || flags.url
+  if (!raw) {
+    out.print('用法: peel audit <url|host> [--max 100] [--depth 2] [--report] [--formats md,json]')
+    return 2
+  }
+  const url = /^https?:\/\//i.test(String(raw)) ? String(raw) : `https://${raw}`
+  rt.guard.assert(url)
+
+  const res = await runAssessment(rt, {
+    url,
+    maxPages: Number(flags.max || 100),
+    depth: Number(flags.depth || 2),
+    sameOriginOnly: !bool(flags['cross-origin']),
+    threads: Number(flags.threads || rt.cfg.scan.threads),
+  })
+
+  if (out.json) {
+    out.print({ base: res.base, elapsedMs: res.elapsedMs, steps: res.steps, summary: res.summary })
+    return 0
+  }
+
+  const lines = [`AUDIT ${res.base} 只读 · proofOnly · 耗时 ${formatDuration(res.elapsedMs)}`]
+  const fp = res.steps.fingerprint
+  if (fp && !fp.error) {
+    lines.push(`[指纹] ${fp.fingerprint.status} ${fp.fingerprint.title || '(no title)'} · server=${fp.fingerprint.server || '-'} tech=${(fp.fingerprint.techs || []).join(',') || '-'}`)
+  } else if (fp) {
+    lines.push(`[指纹] 失败：${fp.error}`)
+  }
+  const cr = res.steps.crawl
+  if (cr && !cr.error) lines.push(`[收录] pages=${cr.total} forms=${cr.forms.length} urls=${cr.urls.length}`)
+  else if (cr) lines.push(`[收录] 失败：${cr.error}`)
+  const tp = res.steps.templates
+  if (tp && !tp.error) lines.push(`[暴露面] templates tested=${tp.tested} hit=${(tp.findings || []).length}`)
+  else if (tp) lines.push(`[暴露面] 失败：${tp.error}`)
+  for (const p of res.steps.probes) {
+    lines.push(`[探测] ${p.check} ${p.ok ? 'ok' : `FAILED ${p.error || ''}`} findings=${p.findings.length}`)
+  }
+  lines.push('')
+  lines.push(`总发现=${res.summary.total} 按严重度=${JSON.stringify(res.summary.bySeverity)}`)
+  for (const f of res.findings.slice(0, 30)) {
+    lines.push(`  - [${f.severity}/${f.confidence}] ${f.check} ${f.target} ${f.parameter || ''}`)
+  }
+  lines.push('')
+  lines.push('提示：带参数的检查（xss/sqli/ssrf/idor/traversal/openredirect）请用 `peel probe <check> --url <url> --param <参数>` 单项跑；upload/creds 为破坏性检查，默认不纳入审计。')
+
+  if (bool(flags.report)) {
+    const triage = await new TriageStore(triageFile(rt.paths)).load()
+    const findings = triage.apply(dedupeFindings(await readFindings(rt.paths.findingsFile)))
+    const audit = await rt.ledger.verify()
+    const payload = {
+      meta: {
+        title: flags.title || rt.cfg.report.title,
+        client: rt.cfg.report.client,
+        auditor: rt.cfg.report.auditor,
+        generatedAt: nowIso(),
+        scopeName: rt.guard.scope.name,
+        mode: rt.guard.mode,
+      },
+      findings,
+      scope: rt.guard.snapshot(),
+      audit: { records: audit.records, lastHash: audit.lastHash, verify: audit.ok ? 'ok' : 'fail' },
+      stats: rt.http.summary(),
+    }
+    const formats = list(flags.formats, rt.cfg.report.formats)
+    const files = await writeReports({ dir: rt.paths.reportDir, formats, payload })
+    lines.push('', '报告：', ...files.map((f) => `- ${f}`))
+  }
+  out.print(lines.join('\n'))
+  return 0
 }
 
 async function cmdScan(rt, out, target, flags) {

@@ -45,6 +45,7 @@ const cliCommands = new Set([
   'status',
   'doctor',
   'scope',
+  'audit',
   'recon',
   'probe',
   'fetch',

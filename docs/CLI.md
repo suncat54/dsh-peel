@@ -66,6 +66,27 @@ peel scope validate
 - `check`：`ALLOW/DENY` + `reason` + 命中的 `rule` 或 `nearMiss`；退出码 0/3；
 - `validate`：结构性问题（targets 空、授权过期、缺工单号）。
 
+## `peel audit`
+
+一键只读评估：指纹 → 同源收录 → 暴露面模板 → 无参数只读探测。命令级强制 `safeOnly` / `proofOnly`，不跑上传回读、弱口令等破坏性检查，也不调用利用链。
+
+```bash
+peel audit https://acme.test
+peel audit https://acme.test --max 100 --depth 2 --report
+peel audit https://acme.test --dry-run          # 只记录计划请求，不联网
+```
+
+| 参数 | 作用 |
+|---|---|
+| `--max` | 收录最大页数（默认 100） |
+| `--depth` | 收录深度（默认 2） |
+| `--report` | 跑完直接生成报告 |
+| `--formats` | 报告格式，默认取配置 |
+| `--threads` | 并发线程，默认走配置 |
+| `--dry-run` | 不联网，只记录计划请求 |
+
+带参数的注入 / 越权 / 穿越 / 重定向检查不在自动流程内，用 `peel probe` 单项跑。
+
 ## `peel recon`
 
 ```bash
