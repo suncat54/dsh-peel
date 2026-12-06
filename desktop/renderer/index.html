@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'">
+  <title>Peel Console</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">PEEL</span>
+      <span class="ver" id="ver">—</span>
+    </div>
+
+    <div class="target-bar">
+      <input id="target" type="text" placeholder="https://target.example" spellcheck="false" autocomplete="off">
+      <button class="btn ghost sm" id="btnCheck" title="检查该 URL 是否在授权范围内">校验</button>
+      <span class="scope-chip unknown" id="scopeChip">scope 未检查</span>
+    </div>
+
+    <div class="top-actions">
+      <span class="mode-badge" id="modeBadge">—</span>
+      <button class="btn primary sm" id="btnQuick">快速评估</button>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="sidebar">
+      <button class="nav-item active" data-view="overview"><i>◈</i><span>概览</span></button>
+      <button class="nav-item" data-view="scope"><i>◎</i><span>作用域</span></button>
+      <button class="nav-item" data-view="assess"><i>▶</i><span>评估</span></button>
+      <button class="nav-item" data-view="probe"><i>⌖</i><span>探针</span></button>
+      <button class="nav-item" data-view="findings"><i>▤</i><span>发现</span><em id="navCount"></em></button>
+      <button class="nav-item" data-view="hardening"><i>◧</i><span>加固</span></button>
+      <button class="nav-item" data-view="attackmap"><i>⛓</i><span>攻击链</span></button>
+      <button class="nav-item" data-view="ioc"><i>⬡</i><span>IOC</span></button>
+      <button class="nav-item" data-view="report"><i>⎙</i><span>报告</span></button>
+      <div class="nav-spacer"></div>
+      <button class="nav-item subtle" data-view="about"><i>?</i><span>关于</span></button>
+    </nav>
+
+    <main class="main" id="main">
+
+      <!-- 概览 -->
+      <section class="view active" data-view="overview">
+        <h1 class="page-title">概览</h1>
+        <div class="stat-grid">
+          <div class="stat"><label>版本</label><b id="stVersion">—</b></div>
+          <div class="stat"><label>作用域</label><b id="stScope">—</b></div>
+          <div class="stat"><label>发现总数</label><b id="stFindings">0</b></div>
+          <div class="stat"><label>HTTP 请求</label><b id="stRequests">—</b></div>
+        </div>
+
+        <div class="cards two">
+          <div class="card">
+            <h3>严重度分布</h3>
+            <div class="sev-bars" id="sevBars"><p class="muted">还没有数据。先跑一次评估。</p></div>
+          </div>
+          <div class="card">
+            <h3>运行环境</h3>
+            <dl class="kv" id="envList"></dl>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>开始</h3>
+          <ol class="steps">
+            <li><b>作用域</b> — 先声明授权目标，否则任何请求都会被拒绝。</li>
+            <li><b>评估</b> — 一条命令跑完侦察到探针，或到「探针」页只跑指定检查。</li>
+            <li><b>发现</b> — 逐条复核，标 confirmed / 误报 / 已修复。</li>
+            <li><b>加固 · 攻击链 · IOC</b> — 把结论转成整改清单、检测依据和封禁指标。</li>
+            <li><b>报告</b> — 出 Markdown / JSON / SARIF。</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 作用域 -->
+      <section class="view" data-view="scope">
+        <h1 class="page-title">作用域</h1>
+        <p class="hint">没有作用域时，guard 模式会拒绝一切请求。这里生成的清单决定"能打哪里、打多快、打到什么时候"。</p>
+
+        <div class="cards two">
+          <div class="card">
+            <h3>生成清单</h3>
+            <div class="form-row"><label>域名</label><input id="scopeHost" placeholder="example.com" spellcheck="false"></div>
+            <div class="form-row"><label>模式</label>
+              <select id="scopeMode">
+                <option value="guard">guard（推荐）</option>
+                <option value="open">open（靶场/RT）</option>
+              </select>
+            </div>
+            <div class="form-row"><label>scheme</label><input id="scopeSchemes" value="https" spellcheck="false"></div>
+            <div class="form-row"><label>端口</label><input id="scopePorts" value="443" spellcheck="false"></div>
+            <div class="form-row"><label>授权单号</label><input id="scopeRef" value="AUTH-0001" spellcheck="false"></div>
+            <button class="btn primary" id="btnScopeCreate">生成并写入</button>
+          </div>
+
+          <div class="card">
+            <h3>当前清单</h3>
+            <textarea id="scopeJson" class="code" spellcheck="false" placeholder="（尚未生成）"></textarea>
+            <div class="row-gap">
+              <button class="btn" id="btnScopeSave">保存修改</button>
+              <button class="btn ghost" id="btnScopeReload">重新读取</button>
+              <span class="muted" id="scopePath"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 评估 -->
+      <section class="view" data-view="assess">
+        <h1 class="page-title">评估</h1>
+        <div class="card">
+          <div class="form-row"><label>目标</label><input id="assessUrl" placeholder="https://target.example" spellcheck="false"></div>
+          <div class="form-row"><label>档位</label>
+            <div class="segmented" id="assessMode">
+              <button data-mode="quick">quick</button>
+              <button data-mode="standard" class="active">standard</button>
+              <button data-mode="deep">deep</button>
+            </div>
+          </div>
+          <p class="hint" id="modeHint">standard：侦察 → 暴露面模板 → 姿态 → API → 密钥 → 只读探针。</p>
+          <button class="btn primary" id="btnAssess">开始评估</button>
+        </div>
+
+        <div class="card" id="stageCard" hidden>
+          <h3>阶段</h3>
+          <ul class="stage-list" id="stageList"></ul>
+        </div>
+
+        <div class="card" id="assessResult" hidden></div>
+
+        <div class="card" id="batchCard">
+          <h3>批量目标 <span class="muted">每行一个，只写域名也行</span></h3>
+          <textarea id="batchInput" rows="6" spellcheck="false" placeholder="example.com
+api.example.com
+http://127.0.0.1:8080
+# 井号开头的行会被忽略"></textarea>
+          <div class="row-gap">
+            <button class="btn ghost sm" id="btnBatchFile">从 TXT 导入</button>
+            <button class="btn primary sm" id="btnBatchRun">批量评估</button>
+            <span class="hint" id="batchStat">按当前档位逐个执行，超范围的目标会被跳过。</span>
+          </div>
+          <div id="batchResult" hidden></div>
+        </div>
+      </section>
+
+      <!-- 探针 -->
+      <section class="view" data-view="probe">
+        <h1 class="page-title">探针</h1>
+
+        <div class="card">
+          <div class="form-row"><label>目标</label><input id="probeUrl" placeholder="https://target.example/path?q=1" spellcheck="false"></div>
+          <div class="form-row"><label>参数</label><input id="probeParam" placeholder="需要 param 的检查才填" spellcheck="false"></div>
+          <div class="presets" id="probePresets"></div>
+        </div>
+
+        <div class="card">
+          <h3>检查项 <span class="muted" id="probePicked">未选择</span></h3>
+          <div class="chip-grid" id="checkGrid"></div>
+          <button class="btn primary" id="btnProbe">运行选中检查</button>
+        </div>
+
+        <div class="card" id="probeResult" hidden></div>
+      </section>
+
+      <!-- 发现 -->
+      <section class="view" data-view="findings">
+        <h1 class="page-title">发现</h1>
+        <div class="toolbar">
+          <div class="segmented sm" id="sevFilter">
+            <button data-sev="all" class="active">全部</button>
+            <button data-sev="critical">critical</button>
+            <button data-sev="high">high</button>
+            <button data-sev="medium">medium</button>
+            <button data-sev="low">low</button>
+            <button data-sev="info">info</button>
+          </div>
+          <input id="findSearch" placeholder="搜索标题 / 目标 / 检查名" spellcheck="false">
+          <button class="btn ghost sm" id="btnReloadFindings">刷新</button>
+        </div>
+        <div class="table-wrap">
+          <table class="grid" id="findTable">
+            <thead><tr><th>严重度</th><th>置信</th><th>标题</th><th>检查</th><th>目标</th><th>状态</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="empty" id="findEmpty">还没有发现。跑一次评估或探针。</p>
+        </div>
+      </section>
+
+      <!-- 加固 -->
+      <section class="view" data-view="hardening">
+        <h1 class="page-title">加固清单</h1>
+        <div class="toolbar">
+          <div class="segmented sm" id="layerFilter">
+            <button data-layer="all" class="active">全部</button>
+            <button data-layer="code">代码</button>
+            <button data-layer="gateway">网关</button>
+            <button data-layer="infra">基础设施</button>
+            <button data-layer="process">流程</button>
+          </div>
+          <button class="btn ghost sm" id="btnReloadHardening">刷新</button>
+        </div>
+        <div id="hardeningBody" class="layer-body"></div>
+      </section>
+
+      <!-- 攻击链 -->
+      <section class="view" data-view="attackmap">
+        <h1 class="page-title">攻击链</h1>
+        <p class="hint">每条发现按杀伤链阶段归类，附 ATT&CK 战术、可观测的检测点与反制措施。</p>
+        <div id="chainBody" class="chain-body"></div>
+      </section>
+
+      <!-- IOC -->
+      <section class="view" data-view="ioc">
+        <h1 class="page-title">IOC</h1>
+        <div class="toolbar">
+          <div class="segmented sm" id="iocFormat">
+            <button data-fmt="json" class="active">JSON</button>
+            <button data-fmt="text">TEXT</button>
+            <button data-fmt="csv">CSV</button>
+          </div>
+          <button class="btn ghost sm" id="btnBuildIoc">生成</button>
+          <button class="btn ghost sm" id="btnCopyIoc">复制</button>
+        </div>
+        <pre class="code-block" id="iocOut">点「生成」导出域名 / 路径 / 头特征 / 指纹 / 载荷哈希。</pre>
+      </section>
+
+      <!-- 报告 -->
+      <section class="view" data-view="report">
+        <h1 class="page-title">报告</h1>
+        <div class="card">
+          <div class="form-row"><label>标题</label><input id="reportTitle" placeholder="留空则用时间戳" spellcheck="false"></div>
+          <div class="form-row"><label>格式</label>
+            <label class="chk"><input type="checkbox" value="md" checked> Markdown</label>
+            <label class="chk"><input type="checkbox" value="json" checked> JSON</label>
+            <label class="chk"><input type="checkbox" value="sarif"> SARIF</label>
+            <label class="chk"><input type="checkbox" value="html"> HTML</label>
+          </div>
+          <div class="row-gap">
+            <button class="btn" id="btnPreview">预览 Markdown</button>
+            <button class="btn primary" id="btnWriteReport">生成文件</button>
+          </div>
+          <p class="muted" id="reportOut"></p>
+        </div>
+        <pre class="code-block" id="reportPreview" hidden></pre>
+      </section>
+
+      <!-- 关于 -->
+      <section class="view" data-view="about">
+        <h1 class="page-title">关于</h1>
+        <div class="card">
+          <p>Peel Console 是 <b>dsh-peel</b> 的图形操作台。核心能力全部来自仓库的 <code>lib/</code>，界面只是换了一种调用方式，产出的数据与 CLI 完全一致。</p>
+          <dl class="kv" id="aboutList"></dl>
+        </div>
+        <div class="card">
+          <h3>边界</h3>
+          <ul class="plain">
+            <li>只在授权范围内工作：<code>guard</code> 模式下清单外不发请求。</li>
+            <li>默认 10 req/s、并发 8；<code>intense</code> 只用于隔离靶场。</li>
+            <li>利用默认 <code>proofOnly</code>，只证明存在，不取业务数据。</li>
+            <li>竞态、DOM XSS、二次注入只能给线索级结论，需要人工升级。</li>
+          </ul>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <footer class="logpanel" id="logPanel">
+    <div class="log-head">
+      <span class="dot"></span>
+      <b>日志</b>
+      <span class="muted" id="logStatus">待运行</span>
+      <div class="log-tools">
+        <button class="btn ghost xs" id="btnClearLog">清空</button>
+        <button class="btn ghost xs" id="btnToggleLog">收起</button>
+      </div>
+    </div>
+    <div class="log-body" id="logBody"></div>
+  </footer>
+
+</div>
+
+<!-- 发现详情抽屉 -->
+<div class="drawer-mask" id="drawerMask" hidden></div>
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <div>
+      <span class="sev-tag" id="dSev">—</span>
+      <h2 id="dTitle">—</h2>
+    </div>
+    <button class="btn ghost sm" id="btnCloseDrawer">关闭</button>
+  </div>
+  <div class="drawer-body" id="dBody"></div>
+  <div class="drawer-foot" id="dFoot"></div>
+</aside>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="./app.js"></script>
+</body>
+</html>

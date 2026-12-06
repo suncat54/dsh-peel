@@ -1,0 +1,11 @@
+{
+  "name": "peel-console",
+  "productName": "Peel Console",
+  "version": "4.2.0",
+  "description": "dsh-peel 的 Windows 图形操作台（Electron 壳 + Web 降级模式）",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "author": "Suncat54",
+  "license": "MIT"
+}

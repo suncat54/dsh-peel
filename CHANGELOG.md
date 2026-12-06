@@ -2,6 +2,123 @@
 
 遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## 4.2.0 — 2026-12-06
+
+主题：**攻击面补强 + 蓝队闭环** —— 补齐业务逻辑/云资产/客户端侧缺口，每条发现都给出攻击链映射、分层加固清单与可导出 IOC。
+
+### Added
+
+- **攻击面检查**（`lib/attack.js`，新），对标 Autorize / Turbo Intruder / Arjun / HPP 研究 / DOM XSS 审计：
+  - `race`：N 路并发对照，检测限额/状态类竞态；
+  - `ratelimit`：短窗口连发，判断是否缺 429/503 限流与 Retry-After；
+  - `param-pollution`：同名参数多值，判定首值/末值优先的解析差（HPP）；
+  - `domxss`：静态解析页面与外链 JS 的 sink（innerHTML/document.write/eval/location…）与 source（hash/search/referrer/postMessage）邻近关系，线索级 `tentative`；
+  - `second-order`：唯一标记写入后在结果页/列表/JS 回显，二次注入线索；
+  - `http-verb`：`X-HTTP-Method-Override` / `_method` / 奇怪动词覆盖矩阵；
+  - `bypass-matrix`：401/403 路径变体（编码/大小写/尾缀/分号/点）+ 内网 IP 头注入扩面。
+- **云与基础设施姿态**（`lib/cloud.js`，新），对标 cloud_enum / S3Scanner / 边缘指纹：
+  - `bucket`：按授权域派生候选对象存储名，默认不向第三方云发请求，`--allow-external` 才枚举；
+  - `metadata`：云元数据端点（AWS/阿里云/GCE/Azure）可达性线索，**不读取临时凭据**；
+  - `cdn`：Cloudflare/Akamai/Imperva/CloudFront/阿里云/腾讯云/Fastly 指纹归类。
+- **响应头深度评分**（`lib/headers2.js`，新）：CSP 指令覆盖与 unsafe-inline/eval、Cookie 按会话名分类、框架嵌入、公共缓存、Referrer/nosniff 分解打分。
+- **攻击链映射**（`lib/attackmap.js`，新）：每条发现映射侦察→武器化→投递→利用→立足→后渗透→防御弱点阶段，附 ATT&CK 战术、检测日志点与反制措施。
+- **分层加固清单**（`lib/hardening.js`，新）：按代码 / 网关边缘 / 基础设施 / 流程流水线四层生成可执行整改项，关联发现与 ASVS/CWE/OWASP。
+- **IOC 导出**（`lib/ioc.js`，新）：域名/URL/路径/头特征/组件指纹/载荷哈希，输出 json / text / csv 三种格式。
+- **请求重放与差分**（`lib/replay.js`，新）：从账本或 HAR 还原请求重放，比对状态码/长度/正文相似度/标记是否仍在（复测场景）。
+- **新 CLI / 工具**：`peel hardening`、`peel attackmap`、`peel ioc`、`peel replay`、`peel cloud bucket|metadata|cdn`；DSH 工具面同步新增 `peel_hardening` / `peel_attackmap` / `peel_ioc` / `peel_replay`。
+- **报告增强**：Markdown/JSON 报告内置攻击链总览、分层加固清单；JSON 额外输出 `attackChain` / `hardening` / `ioc`。
+- **assess 流水线**：standard 档加入 `headers2`/`cdn`/`ratelimit`/`http-verb`/`bypass-matrix`；deep 档加入 `domxss`/`race`/`metadata`。
+
+### Changed
+
+- `lib/compliance.js`：新增 race/ratelimit/hpp/domxss/second-order/http-verb/bypass-matrix/headers2/bucket/metadata/cdn 的 OWASP 映射。
+- `lib/scrapling.js`：补 `dispose()` 收口 worker 子进程；`Runtime.dispose()` 调用，避免句柄拖住退出。
+- 测试：新增 `test/attack.test.mjs`（12 项）、`test/attackmap-hardening-ioc.test.mjs`（6 项）、`test/replay.test.mjs`（5 项），全部离线、自带靶场。
+
+### Windows 图形操作台
+
+同一套 `lib/` 之上包了一层图形界面，命令行能力 1:1 映射到界面按钮。
+
+- **桥接层**（`desktop/bridge.mjs`，新）：纯 Node，零 Electron 依赖。`createBridge({cwd, onLog, onStage})` 暴露 13 个 action（hello/status/scopeGet/scopeCreate/scopeSave/scopeCheck/assess/probe/findings/triageSet/hardening/attackmap/ioc/replay/report/ledgerVerify），内部 `guardBusy` 串行锁保证同一时刻只有一个重操作在跑，日志通过 EventEmitter 广播。
+- **桌面壳**（`desktop/main.mjs` + `desktop/preload.cjs`，新）：Electron 33，`contextIsolation: true` / `nodeIntegration: false`，preload 只暴露 invoke/info/openPath/pickFile/onLog/onStage。外链一律交给系统浏览器，`will-navigate` 拦截站外跳转，`peel:openPath` 限制在数据目录内。数据默认写 `userData/workspace`，可用 `PEEL_HOME` 改。
+- **Web 降级模式**（`desktop/server.mjs`，新）：只绑 `127.0.0.1`，启动生成 36 位一次性 token（`x-peel-token` 头或 `?token=`），校验 Origin 防 DNS rebinding 与跨站打本机，静态资源 resolve 后校验前缀防目录穿越，响应带 CSP，日志走 SSE。
+- **前端**（`desktop/renderer/`，新）：深色控制台，10 个导航视图（概览/作用域/评估/探针/发现/加固/攻击链/IOC/报告/关于），底部实时日志，发现详情抽屉含 kill chain 流程与 triage 标记。所有来自目标站的文本一律 `esc()` 转义。
+- **协议补全**：目标框只填域名时自动补 `https://`；本地回环地址带非 443 端口（`localhost:8080`、`127.0.0.1:3000`）按 `http://` 处理。桥接层与前端各有一份归一化，CLI 侧不受影响。
+- **批量评估**（`assessBatch`，新）：评估页底部支持多行输入或导入 TXT（`#` 注释、序号前缀、重复目标都会处理），串行逐个执行，每个目标先过 guard——超范围的标「跳过」且一个请求都不发，结果汇总成表，单次上限 200 个。
+- **打包**：新增 `npm run desktop` / `desktop:web` / `desktop:check` / `dist`。electron-builder 输出 `PeelConsole-Setup-*.exe`（NSIS，可选目录）与 `PeelConsole-*.exe`（便携版）。用 `extraMetadata.main` 只覆盖打包产物内的入口，不破坏 DSH 插件加载。
+- **自检**：`PEEL_SMOKE=1` 启动后自动跑一遍 preload 注入 + IPC + DOM 渲染检查并打印 JSON，用于验证安装完整性。
+
+### Fixed
+
+- `lib/config.js` 的 `VERSION` 从 `4.0.0` 同步到 `4.2.0`（此前与 `package.json` 不一致，`peel version` 输出错误版本号）。
+
+## 4.1.0 — 2026-12-06
+
+主题：**把"看起来像"变成"说得清"** —— 验证深度、Java 链路、清单广度三层同时加固。
+
+### Added
+
+- **差异与置信度引擎**（`lib/diff.js`，新）：
+  - `normalizeForCompare`：归一化时间戳/UUID/CSRF token/长随机串，杜绝"页面自己抖动"被当成注入信号；
+  - `sampleBaseline` + `noiseFloor`：多次采样得出基线噪声地板（相似度下限、长度抖动、状态稳定性）；
+  - `compareToBaseline`：与噪声地板比较，而不是与 1.0 比较；
+  - `reflectionContext`：判定回显落在 HTML 文本 / 双引号属性 / 单引号属性 / 无引号属性 / 脚本块 / 脚本字符串 / 注释 / 样式 / JSON，并给出"是否可执行"与编码类型；
+  - `timingProbe`：两点独立延时采样，两次都成立才算确认，单次只给 tentative；
+  - `gradeConfidence`：把回显可利用性、带外回调、求值标记、真假对照、错误指纹、噪声地板折算成 `confirmed/likely/tentative` + 0-100 分 + 理由列表，直接进 evidence。
+- **Java 生态模块**（`lib/java.js`，新）：
+  - 18 条指纹：Spring Boot Actuator（env/heapdump/gateway）、Jolokia、Druid、Nacos、Apollo、Sentinel、H2、Tomcat Manager、WebLogic、Swagger2/3、Eureka、XXL-JOB、ActiveMQ、Whitelabel 错误页；
+  - 只读验证：Shiro `rememberMe` 握手、Fastjson autoType 响应指纹、Struts2 `.action` 探测；每条命中带 CVE 与修复建议；
+  - 载荷矩阵（Shiro/Fastjson/Log4j2/Gateway SpEL/Struts2/Jolokia）：只作为文本提示，工具不代跑反序列化。
+- **新检查**（`lib/probe.js`）：`cmdi`（算术展开求值证明 + sleep 双点）、`xxe`（文件读取 + OAST 回传）、`lfi`（相对/绝对/wrapper/scheme 十种写法）、`java`（Java 生态），检查总数 23 → 28。
+- **升级检查**：
+  - `xss`：从"回显即高危"改为上下文判定，只有可执行上下文才 confirmed，编码回显给 tentative；
+  - `sqli`：真假各采样两次 + 报错指纹 DBMS 识别 + 两点延时复测，`observed` 输出噪声地板与置信度分解。
+- **词表扩容**（`lib/wordlists.js`）：目录 467（含 java 139 / middleware 66 / cloud 31 子表）、参数 217、子域 226、弱口令 57、产品默认凭据 14；新增 `loadWordlistDir` / `mergeWordlists` 并入团队字典，CLI `peel words` 查看/打印。
+- **模板扩容**（`lib/templates.js`）：36 → 53，新增 Jolokia、Spring Cloud Gateway、Spring Boot Admin、Eureka、Apollo、Sentinel、XXL-JOB、MinIO、RabbitMQ、Kong、Harbor、GitLab、SonarQube、Docker Registry、Prometheus、Kibana。
+- **凭据扫描精度**（`lib/secrets.js`）：新增 15 条规则（Vault/Terraform/Doppler/Cloudflare/Linear/OpenRouter/Perplexity/Sentry/Grafana/Slack App/Discord Bot/Azure SAS/JDBC/K8s Token）；`structuralCheck` 做格式自证（AWS 40 位、PEM 头尾、JWT 三段可解码）；示例值/测试路径降级为 tentative 并打标，环境变量引用（`${DB_PASS}`、`process.env.X`）不再误报。
+- **SAST 污点追踪**（`lib/sast.js`）：`taintScan` 同文件 source → sink 单跳传播（最多 3 跳，带 origin 链）；新增 21 条框架层规则（Express 无 CSRF、原型污染合并、axios SSRF、路径拼接、Django raw、requests verify=False、PHP extract/header/curl、Java OGNL/SSRF/Fastjson autoType/Shiro 默认 key/XStream/SnakeYAML）。
+- **供应链**（`lib/sca.js`）：`detectTyposquat` 拼写欺骗/同形字初筛（Damerau-Levenshtein，换位计 1 次），`scanProject` 自动并入 findings 与 stats。
+
+### Changed
+
+- `peel_assess` / `runAssessment` 的只读检查列表加入 `java`（仍全部为 GET/只读）。
+- `peel_scan` 新增 `wordlistsDir` / `wordlist` 参数；CLI `peel scan` 同步。
+- 测试：188 → 203 项，新增 `test/v41.test.mjs`（差异引擎、cmdi/xxe/lfi/java、词表、模板、secrets 精度、taint、typosquat）。
+
+## 4.0.0 — 2026-12-06
+
+白帽能力集大成：对标 nuclei / testssl.sh / gitleaks / osv-scanner / Semgrep / can-i-take-over-xyz 的常用能力，补成一条可复现的评估流水线。
+
+### Added
+
+- **nuclei 兼容模板引擎**（`lib/nuclei.js` + `lib/nuclei-pack.js`）：
+  - YAML 子集解析（映射/序列/块标量/行内数组/注释）；
+  - `http[]`、`payloads` + `attack`（batteringram/pitchfork/clusterbomb）、`matchers`（word/regex/status/dsize/size/binary、and/or、negative）、`extractors`（regex/kval/json）、`{{interactsh-url}}` 接本地 OAST；
+  - 兼容 Go 风格内联正则标志 `(?i)(?m)(?s)`；
+  - 内置 41 条模板：Git/SVN/.env/私钥/AWS 凭据/备份/SQL dump、Jenkins/Tomcat/phpMyAdmin/Grafana/Kibana、目录列表/CORS/Cookie/版本泄露/TRACE/ES/Nginx、以及 15 条已知 CVE 无害指纹（Log4Shell、S2-045、WebLogic、Apache 路径穿越、Confluence、F5、Drupal、Cisco ASA 等）。
+- **凭据扫描**（`lib/secrets.js`）：50+ 产品前缀规则（AWS/GCP/Azure/GitHub/GitLab/Slack/Stripe/OpenAI/Anthropic/HuggingFace/Twilio/SendGrid/npm/PyPI/私钥/JWT/DB URI…）+ 高熵关键词规则；页面/JS/source map/本地目录；输出前 4 后 4 打码。
+- **基础设施姿态**：
+  - `lib/dnsx.js`：A/AAAA/CNAME/MX/NS/TXT/SOA/CAA/SRV、SPF 策略与查询预算、DMARC、DKIM 选择子、CAA、AXFR 第一帧探测、泛解析、DoH DNSSEC 状态；
+  - `lib/tlsx.js`：TLS 1.0–1.3 协议矩阵、证书链/有效期/SAN/签名算法/密钥长度、A+…F 评级；
+  - `lib/wellknown.js`：security.txt（RFC 9116）、OIDC、JWKS、assetlinks、Apple 关联、change-password、MTA-STS、robots/sitemap、crossdomain。
+- **子域接管**（`lib/takeover.js`）：40 家托管服务指纹 + CNAME 链 + 未认领页面比对；批量只检查 scope 内主机。
+- **API 审计**（`lib/openapi.js`）：OpenAPI/Swagger 发现与操作统计、未声明认证操作、对"声明需认证"的 GET 做匿名对照（BOLA 线索）、GraphQL 内省与字段建议泄漏。
+- **供应链**（`lib/sca.js`）：8 类清单解析、69 条精选漏洞库、可选 OSV 在线查询、CycloneDX 1.5 SBOM。
+- **SAST**（`lib/sast.js`）：JS/TS/Python/PHP/Java/Go 共 51 条规则，带 CWE/OWASP 与修复建议。
+- **合规映射**（`lib/compliance.js`）：OWASP Top 10 (2021) / CWE / ASVS 映射与覆盖率。
+- **一站式评估**（`lib/workflow.js` + `peel_assess` / `peel assess`）：quick/standard/deep 三档，阶段化、可解释、自动落 findings。
+- **新检查**（`lib/probe.js`）：`cors`、`clickjacking`、`csrf`、`hostheader`、`cachepoison`、`methods`、`sourcemap`、`ssti`、`nosqli`、`crlf`，检查总数 23。
+- **词表**（`lib/wordlists.js`）：目录/参数/子域/API/Actuator/备份/敏感文件精选字典。
+- **新工具/命令**：`peel_assess`、`peel_nuclei`、`peel_secrets`、`peel_posture`、`peel_takeover`、`peel_api`、`peel_supply`；CLI 同名子命令。
+- **配置**：`nuclei` / `secrets` / `dns` / `tls` / `api` / `sca` / `sast` / `assess` 八组新键与 12 个环境变量。
+- **文档**：新增 `docs/REFERENCES.md`（GitHub 参考项目 → 模块对照与 Roadmap）。
+
+### Changed
+
+- 版本统一到 4.0.0（CLI `peel version` 读 `VERSION`）。
+- `peel_status` 增加 nuclei/assess/posture 摘要；插件 brief 更新为新工具面。
+- 测试 +25（nuclei 引擎/内置包/匹配器/提取器/载荷、密钥规则、DNS 解析、TLS 评级、SCA/SBOM、SAST、OpenAPI、接管指纹、security.txt、新检查、assess 流水线），总计 188。
+
 ## Unreleased
 
 护栏与脱敏加固，补充 GraphQL 只读探测；新增一键只读评估编排与新手上手指南。

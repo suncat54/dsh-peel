@@ -165,6 +165,78 @@ worker 的 ops（`peel fetch --action`）：`fetch` / `crawl` / `extract` / `ses
 | `scrapling` | `true` | 是否允许 Scrapling 桥 |
 | `recon` | `true` | 是否允许侦察动作 |
 
+## `nuclei`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 模板引擎总开关 |
+| `templatesDir` | `''` | 外部 nuclei YAML 目录（也可在调用时传） |
+| `tags` | `[]` | 只跑这些 tag |
+| `excludeTags` | `dos,fuzz,intrusive,bruteforce,brute-force` | 默认排除噪音/破坏性 tag |
+| `severities` | 全部 | 严重度过滤 |
+| `maxRequests` | `0` | 0 = 不限 |
+| `stopAtFirstMatch` | `true` | 单模板命中即停 |
+
+## `secrets`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 凭据扫描开关 |
+| `minEntropy` | `3.3` | 关键词规则的最低熵（0–8） |
+| `maxFindings` | `200` | 单次上限 |
+| `maxAssets` | `15` | url 模式最多拉取多少个 JS |
+
+## `dns`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `servers` | `[]` | 自定义 resolver，例如 `["1.1.1.1"]` |
+| `timeoutMs` | `5000` | 单次查询超时 |
+| `axfr` | `false` | 是否尝试区域传送（更安静的做法是保持关闭） |
+| `doh` | `false` | 是否用 Cloudflare DoH 判断 DNSSEC 验证状态 |
+| `dkimSelectors` | 7 个常见选择子 | DKIM 枚举范围 |
+
+## `tls`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `port` | `443` | 默认端口 |
+| `timeoutMs` | `8000` | 握手超时 |
+| `checkVersions` | `true` | 是否逐版本探测 TLS 1.0–1.3 |
+
+## `api`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `maxOps` | `20` | 最多匿名对照多少个"声明需认证"的操作 |
+| `specPaths` | `[]` | 额外的文档路径 |
+| `graphqlPaths` | 3 个常见端点 | GraphQL 候选 |
+
+## `sca`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 供应链审计开关 |
+| `online` | `false` | 是否查询 OSV（只查本地清单里的包） |
+| `maxFiles` | `2000` | 扫描文件上限 |
+| `advisories` | `true` | 是否匹配内置漏洞库 |
+
+## `sast`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | `true` | SAST 开关 |
+| `maxFiles` | `500` | 文件上限 |
+| `maxBytes` | `1048576` | 单文件上限 |
+
+## `assess`
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `mode` | `standard` | `quick` / `standard` / `deep` |
+| `wordLimit` | `120` | deep 模式目录发现词数 |
+| `oast` | `false` | 是否默认启用带外回调 |
+
 ## 环境变量
 
 | 变量 | 映射 |
@@ -194,6 +266,17 @@ worker 的 ops（`peel fetch --action`）：`fetch` / `crawl` / `extract` / `ses
 | `PEEL_REA_COMMAND` | `rea.command` |
 | `PEEL_AUDIT` | `audit.enabled` |
 | `PEEL_EVADE` | `evade.enabled` |
+| `PEEL_DRY_RUN` | `dryRun` |
+| `PEEL_NUCLEI` | `nuclei.enabled` |
+| `PEEL_NUCLEI_DIR` | `nuclei.templatesDir` |
+| `PEEL_SECRETS` | `secrets.enabled` |
+| `PEEL_SECRETS_ENTROPY` | `secrets.minEntropy` |
+| `PEEL_SCA_ONLINE` | `sca.online` |
+| `PEEL_SAST` | `sast.enabled` |
+| `PEEL_ASSESS_MODE` | `assess.mode` |
+| `PEEL_DNS_AXFR` | `dns.axfr` |
+| `PEEL_DNS_DOH` | `dns.doh` |
+| `PEEL_TLS_PORT` | `tls.port` |
 
 布尔值接受 `1/0/true/false/yes/no/on/off`。
 

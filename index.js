@@ -23,11 +23,23 @@ import { reconHost, enumerateSubdomains, dirBrute, crtshSubdomains, portScan, ex
 import { tcpCheck } from './lib/http.js'
 import { buildMarkdown, writeReports, readFindings, appendFindings } from './lib/report.js'
 import { persistInject, restoreInject, injectStatus, buildBlock } from './lib/inject.js'
-import { redact, truncate, nowIso, formatDuration } from './lib/util.js'
+import { redact, truncate, nowIso, formatDuration, isIp } from './lib/util.js'
+import { runAssessment, summarizeAssessment, ASSESS_MODES } from './lib/workflow.js'
+import { runNuclei, filterTemplates, summarizeNuclei, loadNucleiDir } from './lib/nuclei.js'
+import { builtinNucleiTemplates } from './lib/nuclei-pack.js'
+import { scanUrl as scanSecretsUrl, scanDir as scanSecretsDir, scanText as scanSecretsText, toFindings as secretsToFindings, summarizeSecrets } from './lib/secrets.js'
+import { dnsPosture, summarizeDns } from './lib/dnsx.js'
+import { probeTls, summarizeTls } from './lib/tlsx.js'
+import { scanWellKnown, summarizeWellKnown } from './lib/wellknown.js'
+import { auditApi, summarizeApi } from './lib/openapi.js'
+import { sweepTakeover, summarizeTakeover } from './lib/takeover.js'
+import { scanProject, summarizeSca } from './lib/sca.js'
+import { scanTree as scanSastTree, summarizeSast } from './lib/sast.js'
 import { callReaOnce, withRea } from './lib/rea.js'
 import { shredFiles, purgeDir } from './lib/evade.js'
 import { runTemplates, TEMPLATES } from './lib/templates.js'
 import { fuzzPaths, fuzzParams, fuzzBackups, fuzzMethods, dictionaryStats } from './lib/fuzz.js'
+import { loadWordlistDir, resolveWordlist as resolveBuiltinWordlist } from './lib/wordlists.js'
 import { runExploit, EXPLOITS } from './lib/exploit.js'
 import { analyze as revAnalyze, summarize as revSummary, extractArchive } from './lib/rev.js'
 import { discoverOrigins, summarizeOrigins } from './lib/origin.js'
@@ -39,6 +51,10 @@ import { auditConfig, summarizeAudit } from './lib/baseline.js'
 import { detectVulns, summarizeVulns } from './lib/vulndb.js'
 import { TriageStore, triageFile, STATES } from './lib/triage.js'
 import { exportBundle } from './lib/bundle.js'
+import { buildHardening, summarizeHardening } from './lib/hardening.js'
+import { enrichAttack, attackOverview } from './lib/attackmap.js'
+import { buildIocPackage, iocText, iocCsv, summarizeIoc } from './lib/ioc.js'
+import { replayLedger, parseLedgerText, summarizeReplay } from './lib/replay.js'
 import { loadTemplates } from './lib/templates.js'
 
 export const name = 'dsh-peel'
@@ -145,7 +161,10 @@ export function apply(ctx, rawConfig = {}) {
           text: () =>
             [
               '## peel（授权评估工作台）',
-              '- 资产与验证工具：`peel_recon` / `peel_probe` / `peel_fetch` / `peel_rea`。',
+              '- 一站式：`peel_assess`（quick/standard/deep）→ `peel_report`。',
+              '- 资产与验证：`peel_recon` / `peel_nuclei` / `peel_probe` / `peel_api` / `peel_secrets`。',
+              '- 基础设施：`peel_posture`（DNS/TLS/well-known）/ `peel_takeover`。',
+              '- 代码与供应链：`peel_supply`（SCA + SBOM + SAST）/ `peel_rev`。',
               '- 每次结论都要能指回账本：`peel_ledger` 查 seq 与哈希链。',
               '- 目标必须先写进 `peel.scope.json`；guard 模式会拒绝越界并记账。',
               '- 破坏性检查需 `probe.safeOnly=false`，报告会自动标注。',
@@ -202,6 +221,9 @@ export function apply(ctx, rawConfig = {}) {
         `findings     : ${s.findings}`,
         `preset       : ${rt.cfg.preset}  rate=${rt.cfg.http.ratePerSecond || '∞'}/s  concurrency=${rt.cfg.http.concurrency}  maxRequests=${rt.guard.limits.maxRequests || '∞'}`,
         `scan         : templates=${rt.cfg.scan.templates} fuzz=${rt.cfg.scan.fuzz} exploit=${rt.cfg.scan.exploit} threads=${rt.cfg.scan.threads}`,
+        `nuclei       : enabled=${rt.cfg.nuclei.enabled} templates=${builtinNucleiTemplates().templates.length} dir=${rt.cfg.nuclei.templatesDir || '-'} excludeTags=${(rt.cfg.nuclei.excludeTags || []).join(',') || '-'}`,
+        `assess       : mode=${rt.cfg.assess.mode} secrets=${rt.cfg.secrets.enabled} sca=${rt.cfg.sca.enabled} sast=${rt.cfg.sast.enabled}`,
+        `posture      : dns(axfr=${rt.cfg.dns.axfr},doh=${rt.cfg.dns.doh}) tls(port=${rt.cfg.tls.port})`,
         `rev          : enabled=${rt.cfg.rev.enabled} externalTools=${rt.cfg.rev.externalTools}`,
         `toolCalls    : ${state.toolCalls}`,
         `errors       : ${state.errors.length ? state.errors.slice(-3).join(' | ') : 'none'}`,
@@ -392,7 +414,7 @@ export function apply(ctx, rawConfig = {}) {
 
   registerTool({
     name: 'peel_probe',
-    description: '执行验证检查（xss/sqli/ssrf/idor/authbypass/jwt/traversal/upload/openredirect/creds/headers）。每次都是对照实验：参数、载荷、证据、置信度一起返回，并写入账本。',
+    description: '执行验证检查（xss/sqli/cmdi/xxe/lfi/java/ssrf/idor/authbypass/jwt/traversal/upload/openredirect/creds/headers 等 28 项）。每次都是对照实验：多重采样基线 → 噪声地板 → 上下文/双点复测 → 置信度打分（reasons + score），证据与账本一起返回。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -747,14 +769,14 @@ export function apply(ctx, rawConfig = {}) {
 
   registerTool({
     name: 'peel_toggle',
-    description: '运行时开关：templates/fuzz/exploit、rea/scrapling/recon、preset（balanced|stealth|intense）。改完立即生效；切 intense 会被 audit-config 标红。',
+    description: '运行时开关：templates/nuclei/fuzz/exploit/secrets/sca/sast、rea/scrapling/recon、preset（balanced|stealth|intense）。改完立即生效；切 intense 会被 audit-config 标红。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         target: {
           type: 'string',
-          enum: ['templates', 'fuzz', 'exploit', 'rea', 'scrapling', 'recon', 'preset'],
+          enum: ['templates', 'nuclei', 'fuzz', 'exploit', 'secrets', 'sca', 'sast', 'rea', 'scrapling', 'recon', 'preset'],
         },
         enabled: { type: 'boolean', description: '目标开关；preset 时忽略' },
         preset: { type: 'string', enum: ['intense', 'balanced', 'stealth'] },
@@ -769,9 +791,25 @@ export function apply(ctx, rawConfig = {}) {
       const enabled = args.enabled
       const out = []
       switch (target) {
-        case 'templates':        case 'templates':
+        case 'templates':
           rt.cfg.scan.templates = enabled === undefined ? !rt.cfg.scan.templates : Boolean(enabled)
           out.push(`templates=${rt.cfg.scan.templates}`)
+          break
+        case 'nuclei':
+          rt.cfg.nuclei.enabled = enabled === undefined ? !rt.cfg.nuclei.enabled : Boolean(enabled)
+          out.push(`nuclei=${rt.cfg.nuclei.enabled}`)
+          break
+        case 'secrets':
+          rt.cfg.secrets.enabled = enabled === undefined ? !rt.cfg.secrets.enabled : Boolean(enabled)
+          out.push(`secrets=${rt.cfg.secrets.enabled}`)
+          break
+        case 'sca':
+          rt.cfg.sca.enabled = enabled === undefined ? !rt.cfg.sca.enabled : Boolean(enabled)
+          out.push(`sca=${rt.cfg.sca.enabled}`)
+          break
+        case 'sast':
+          rt.cfg.sast.enabled = enabled === undefined ? !rt.cfg.sast.enabled : Boolean(enabled)
+          out.push(`sast=${rt.cfg.sast.enabled}`)
           break
         case 'fuzz':
           rt.cfg.scan.fuzz = enabled === undefined ? !rt.cfg.scan.fuzz : Boolean(enabled)
@@ -841,6 +879,8 @@ export function apply(ctx, rawConfig = {}) {
         threads: { type: 'number' },
         params: { type: 'boolean', description: '是否做参数发现，默认 true' },
         templatesDir: { type: 'string', description: '外部模板目录（*.json）' },
+        wordlistsDir: { type: 'string', description: '外部字典目录（*.txt/*.lst），按文件名并入内置词表' },
+        wordlist: { type: 'string', description: '内置词表名（dirs/java/middleware/cloud/passwords…）' },
       },
       required: ['url'],
     },
@@ -886,10 +926,27 @@ export function apply(ctx, rawConfig = {}) {
       }
 
       if (mode !== 'templates' && rt.cfg.scan.fuzz) {
+        // 外部字典 / 指定内置词表：先并进本次扫描的 words
+        let words = args.words?.length ? [...args.words] : []
+        if (args.wordlistsDir) {
+          const loaded = await loadWordlistDir(path.resolve(rt.cfg.cwd, String(args.wordlistsDir)))
+          const dirs = loaded.lists.dirs || []
+          words = words.concat(dirs)
+          report.push(`wordlists: dir=${args.wordlistsDir} files=${Object.keys(loaded.lists).length} dirs=${dirs.length} errors=${loaded.errors.length}`)
+          for (const e of loaded.errors.slice(0, 3)) report.push(`  warn ${e.file || e.dir}: ${e.error}`)
+        }
+        if (args.wordlist) {
+          const builtin = resolveBuiltinWordlist(String(args.wordlist))
+          if (!builtin.length) report.push(`wordlist: 未知词表 ${args.wordlist}`)
+          else {
+            words = words.concat(builtin)
+            report.push(`wordlist: ${args.wordlist} (+${builtin.length})`)
+          }
+        }
         const dirs = await fuzzPaths({
           http: rt.http,
           base,
-          words: args.words?.length ? args.words : undefined,
+          words: words.length ? words : undefined,
           depth: args.depth ?? rt.cfg.scan.pathDepth,
           threads,
         })
@@ -923,6 +980,329 @@ export function apply(ctx, rawConfig = {}) {
         '',
         `findings=${sum.total} bySeverity=${JSON.stringify(sum.bySeverity)} digest=${sum.digest}`,
       ].join('\n')
+    }),
+  })
+
+  registerTool({
+    name: 'peel_assess',
+    description: '一站式只读评估：侦察 → 指纹 → nuclei 模板 → 头/Cookie → DNS/TLS → well-known → API → 密钥 →（deep）接管与目录发现，最后汇总并按 CVSS/OWASP 归档。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        url: { type: 'string', description: '目标 URL 或域名' },
+        mode: { type: 'string', enum: ASSESS_MODES, description: '默认取配置 assess.mode（standard）' },
+        port: { type: 'number', description: 'TLS 端口，默认 443' },
+        oast: { type: 'boolean', description: '是否启用本地带外回调（log4j 等模板需要）' },
+        fuzz: { type: 'boolean', description: 'deep 模式下是否做目录发现，默认 true' },
+        wordLimit: { type: 'number', description: 'deep 目录发现词数上限，默认 120' },
+        excludeTags: { type: 'array', items: { type: 'string' }, description: '模板 tag 排除表' },
+      },
+      required: ['url'],
+    },
+    output: textOutput,
+    execute: guardTool('peel_assess', async (rt, args) => {
+      const blocked = scopeHint(rt)
+      if (blocked) return blocked
+      const url = String(args.url || '')
+      if (!url) return 'ERROR: 需要 url'
+      const mode = args.mode || rt.cfg.assess.mode
+      const res = await runAssessment(rt, {
+        url,
+        mode,
+        options: {
+          port: args.port,
+          oast: args.oast === true,
+          fuzz: args.fuzz,
+          wordLimit: args.wordLimit || rt.cfg.assess.wordLimit,
+          excludeTags: args.excludeTags?.length ? args.excludeTags : rt.cfg.nuclei.excludeTags,
+        },
+      })
+      return [
+        summarizeAssessment(res),
+        '',
+        `findings 已写入 ${rt.paths.findingsFile}`,
+        '下一步：peel_report 出报告；peel_triage 复核误报；peel_export 交付证据包。',
+      ].join('\n')
+    }),
+  })
+
+  registerTool({
+    name: 'peel_nuclei',
+    description: 'nuclei 兼容模板引擎：跑内置白帽模板包（暴露面/错误配置/CVE 指纹）或外部 YAML 模板目录；支持 tags/ids/severity 过滤与本地 OAST 回连。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        url: { type: 'string', description: '起始 URL 或域名' },
+        templatesDir: { type: 'string', description: '外部模板目录（*.yaml/*.yml），相对 cwd' },
+        tags: { type: 'array', items: { type: 'string' }, description: '只跑这些 tag' },
+        ids: { type: 'array', items: { type: 'string' }, description: '只跑指定模板 id' },
+        severities: { type: 'array', items: { type: 'string' }, description: '严重度过滤' },
+        excludeTags: { type: 'array', items: { type: 'string' }, description: '排除 tag' },
+        threads: { type: 'number' },
+        maxRequests: { type: 'number', description: '请求上限，0 不限' },
+        oast: { type: 'boolean', description: '启用本地带外回调' },
+      },
+      required: ['url'],
+    },
+    output: textOutput,
+    execute: guardTool('peel_nuclei', async (rt, args) => {
+      const blocked = scopeHint(rt)
+      if (blocked) return blocked
+      const raw = String(args.url || '')
+      if (!raw) return 'ERROR: 需要 url'
+      if (rt.cfg.nuclei.enabled === false) return 'nuclei 已关闭：peel_toggle target=templates enabled=true 或配置 nuclei.enabled'
+      const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
+      rt.guard.assert(url)
+      const base = new URL(url).origin
+      const pack = builtinNucleiTemplates()
+      let list = [...pack.templates]
+      const errors = [...pack.errors]
+      const dir = args.templatesDir || rt.cfg.nuclei.templatesDir
+      if (dir) {
+        const loaded = await loadNucleiDir(path.resolve(rt.cfg.cwd, String(dir)))
+        list = list.concat(loaded.templates)
+        errors.push(...loaded.errors)
+      }
+      list = filterTemplates(list, {
+        tags: args.tags?.length ? args.tags : rt.cfg.nuclei.tags,
+        ids: args.ids || [],
+        severities: args.severities?.length ? args.severities : rt.cfg.nuclei.severities,
+        excludeTags: args.excludeTags?.length ? args.excludeTags : rt.cfg.nuclei.excludeTags,
+      })
+      const oast = args.oast ? await rt.ensureOast() : null
+      const res = await runNuclei({
+        http: rt.http,
+        base,
+        templates: list,
+        threads: args.threads || rt.cfg.scan.threads,
+        timeoutMs: rt.cfg.scan.templateTimeoutMs,
+        oast,
+        ledger: rt.ledger,
+        stopAtFirstMatch: rt.cfg.nuclei.stopAtFirstMatch,
+        maxRequests: args.maxRequests || rt.cfg.nuclei.maxRequests,
+      })
+      await rt.addFindings(res.findings)
+      return [
+        summarizeNuclei(res),
+        errors.length ? `\n模板装载错误 ${errors.length}：${errors.slice(0, 5).map((e) => `${e.file || e.index}:${e.error}`).join(' | ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    }),
+  })
+
+  registerTool({
+    name: 'peel_secrets',
+    description: '凭据/密钥扫描：页面与 JS、source map，或本地目录/文本。50+ 产品前缀规则 + 高熵关键词，输出打码，不验证、不使用。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        url: { type: 'string', description: '扫描页面及其外链 JS' },
+        path: { type: 'string', description: '扫描本地目录（代码审计）' },
+        text: { type: 'string', description: '直接扫描一段文本' },
+        maxAssets: { type: 'number', description: 'url 模式最多取多少个 JS，默认 15' },
+        minEntropy: { type: 'number', description: '关键词规则的最低熵，默认 3.3' },
+      },
+    },
+    output: textOutput,
+    execute: guardTool('peel_secrets', async (rt, args) => {
+      if (!args.url && !args.path && !args.text) return 'ERROR: 需要 url / path / text 之一'
+      const minEntropy = args.minEntropy ?? rt.cfg.secrets.minEntropy
+      if (args.text) {
+        const secrets = scanSecretsText(String(args.text), { source: 'inline', minEntropy, maxFindings: rt.cfg.secrets.maxFindings })
+        const findings = secretsToFindings(secrets, { target: 'inline' })
+        await rt.addFindings(findings)
+        return summarizeSecrets({ secrets, scanned: 1 })
+      }
+      if (args.path) {
+        const res = await scanSecretsDir(path.resolve(rt.cfg.cwd, String(args.path)), { minEntropy, maxFindings: rt.cfg.secrets.maxFindings })
+        await rt.addFindings(res.findings)
+        return summarizeSecrets(res)
+      }
+      const blocked = scopeHint(rt)
+      if (blocked) return blocked
+      const url = /^https?:\/\//i.test(String(args.url)) ? String(args.url) : `https://${args.url}`
+      rt.guard.assert(url)
+      const res = await scanSecretsUrl({ http: rt.http, url, maxAssets: args.maxAssets || rt.cfg.secrets.maxAssets, minEntropy })
+      await rt.addFindings(res.findings)
+      return [
+        summarizeSecrets(res),
+        '',
+        `assets: ${res.assets.map((a) => `${a.status || a.error} ${a.url}`).slice(0, 10).join('\n        ')}`,
+      ].join('\n')
+    }),
+  })
+
+  registerTool({
+    name: 'peel_posture',
+    description: '基础设施姿态：DNS（SPF/DMARC/DKIM/CAA/AXFR/泛解析）、TLS（协议/证书/评级）、well-known（security.txt/OIDC/JWKS/MTA-STS）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        target: { type: 'string', description: '域名或 URL' },
+        action: { type: 'string', enum: ['dns', 'tls', 'wellknown', 'all'], description: '默认 all' },
+        port: { type: 'number', description: 'TLS 端口，默认 443' },
+        axfr: { type: 'boolean', description: '是否尝试区域传送（默认取配置）' },
+        doh: { type: 'boolean', description: '是否用 DoH 判断 DNSSEC' },
+      },
+      required: ['target'],
+    },
+    output: textOutput,
+    execute: guardTool('peel_posture', async (rt, args) => {
+      const blocked = scopeHint(rt)
+      if (blocked) return blocked
+      const raw = String(args.target || '')
+      if (!raw) return 'ERROR: 需要 target'
+      const host = raw.replace(/^https?:\/\//i, '').replace(/[/:].*$/, '')
+      const baseUrl = /^https?:\/\//i.test(raw) ? new URL(raw).origin : `https://${host}`
+      rt.guard.assert(baseUrl)
+      const action = args.action || 'all'
+      const lines = []
+      const findings = []
+      if ((action === 'dns' || action === 'all') && !isIp(host)) {
+        const res = await dnsPosture({
+          domain: host,
+          servers: rt.cfg.recon.dnsServers,
+          axfr: args.axfr ?? rt.cfg.dns.axfr,
+          doh: args.doh ?? rt.cfg.dns.doh,
+          dkimSelectors: rt.cfg.dns.dkimSelectors,
+          log,
+        })
+        findings.push(...res.findings)
+        lines.push(summarizeDns(res))
+      } else if (isIp(host) && (action === 'dns' || action === 'all')) {
+        lines.push('dns: IP 目标，跳过域名/邮件姿态（SPF/DMARC/CAA 对 IP 无意义）')
+      }
+      if (action === 'tls' || action === 'all') {
+        const res = await probeTls({ host, port: args.port || rt.cfg.tls.port, timeoutMs: rt.cfg.tls.timeoutMs, checkVersions: rt.cfg.tls.checkVersions, log })
+        findings.push(...res.findings)
+        lines.push(summarizeTls(res))
+      }
+      if (action === 'wellknown' || action === 'all') {
+        const res = await scanWellKnown({ http: rt.http, base: baseUrl })
+        findings.push(...res.findings)
+        lines.push(summarizeWellKnown(res))
+      }
+      await rt.addFindings(findings)
+      return lines.join('\n\n')
+    }),
+  })
+
+  registerTool({
+    name: 'peel_takeover',
+    description: '子域接管：解析 CNAME 链 → 匹配托管服务指纹 → 比对未认领页面；支持批量主机（只检查 scope 内目标）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        hosts: { type: 'array', items: { type: 'string' }, description: '要检查的主机列表' },
+        target: { type: 'string', description: '单个主机（与 hosts 二选一）' },
+        threads: { type: 'number' },
+      },
+    },
+    output: textOutput,
+    execute: guardTool('peel_takeover', async (rt, args) => {
+      const candidates = [...(args.hosts || []), ...(args.target ? [args.target] : [])]
+        .map((h) => String(h).replace(/^https?:\/\//i, '').replace(/[/:].*$/, ''))
+        .filter(Boolean)
+      if (!candidates.length) return 'ERROR: 需要 hosts 或 target'
+      const allowed = []
+      const skipped = []
+      for (const host of candidates) {
+        const verdict = rt.guard.check(`https://${host}/`)
+        if (verdict.allowed || rt.guard.mode === 'open') allowed.push(host)
+        else skipped.push(`${host}（${verdict.reason}）`)
+      }
+      if (!allowed.length) return `全部主机不在授权范围：\n- ${skipped.join('\n- ')}`
+      const res = await sweepTakeover({ hosts: allowed, http: rt.http, threads: args.threads || 12, dnsServers: rt.cfg.recon.dnsServers, log })
+      await rt.addFindings(res.findings)
+      return [
+        summarizeTakeover(res),
+        skipped.length ? `\n跳过 ${skipped.length}：${skipped.slice(0, 5).join(' | ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    }),
+  })
+
+  registerTool({
+    name: 'peel_api',
+    description: 'API 面审计：发现 OpenAPI/Swagger 文档、统计未声明认证的操作、对声明需认证的 GET 做匿名对照；GraphQL 内省与字段建议泄漏。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        url: { type: 'string', description: '站点根或 API 根' },
+        maxOps: { type: 'number', description: '最多匿名对照多少个操作，默认 20' },
+        specPaths: { type: 'array', items: { type: 'string' }, description: '额外文档路径' },
+        graphqlPaths: { type: 'array', items: { type: 'string' }, description: 'GraphQL 端点候选' },
+      },
+      required: ['url'],
+    },
+    output: textOutput,
+    execute: guardTool('peel_api', async (rt, args) => {
+      const blocked = scopeHint(rt)
+      if (blocked) return blocked
+      const raw = String(args.url || '')
+      if (!raw) return 'ERROR: 需要 url'
+      const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
+      rt.guard.assert(url)
+      const res = await auditApi({
+        http: rt.http,
+        base: new URL(url).origin,
+        extraSpecPaths: args.specPaths || rt.cfg.api.specPaths,
+        graphqlPaths: args.graphqlPaths?.length ? args.graphqlPaths : rt.cfg.api.graphqlPaths,
+        maxOps: args.maxOps || rt.cfg.api.maxOps,
+        log,
+      })
+      await rt.addFindings(res.findings)
+      return summarizeApi(res)
+    }),
+  })
+
+  registerTool({
+    name: 'peel_supply',
+    description: '供应链审计：解析 package-lock/requirements/pom/go.mod/composer.lock/Gemfile.lock/Cargo.lock，匹配内置漏洞库（可选 OSV 在线），导出 CycloneDX SBOM；附带轻量 SAST。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        path: { type: 'string', description: '本地仓库目录，默认 cwd' },
+        online: { type: 'boolean', description: '是否查询 OSV（只查本地清单里的包）' },
+        sast: { type: 'boolean', description: '是否同时跑 SAST，默认 true' },
+        sbom: { type: 'boolean', description: '是否落盘 CycloneDX SBOM，默认 true' },
+      },
+    },
+    output: textOutput,
+    execute: guardTool('peel_supply', async (rt, args) => {
+      const dir = path.resolve(rt.cfg.cwd, String(args.path || '.'))
+      if (!fs.existsSync(dir)) return `ERROR: 目录不存在 ${dir}`
+      const lines = []
+      const findings = []
+      if (rt.cfg.sca.enabled !== false) {
+        const res = await scanProject(dir, { online: args.online === true || rt.cfg.sca.online, maxFiles: rt.cfg.sca.maxFiles, log })
+        findings.push(...res.findings)
+        lines.push(summarizeSca(res))
+        if (args.sbom !== false && res.components.length) {
+          const outDir = path.join(rt.paths.dataDir, 'sbom')
+          await fsp.mkdir(outDir, { recursive: true })
+          const file = path.join(outDir, `${path.basename(dir) || 'project'}.cdx.json`)
+          await fsp.writeFile(file, `${JSON.stringify(res.sbom, null, 2)}\n`, 'utf8')
+          lines.push(`sbom: ${file}`)
+        }
+      }
+      if (args.sast !== false && rt.cfg.sast.enabled !== false) {
+        const res = await scanSastTree(dir, { maxFiles: rt.cfg.sast.maxFiles, maxBytes: rt.cfg.sast.maxBytes })
+        findings.push(...res.findings)
+        lines.push(summarizeSast(res))
+      }
+      await rt.addFindings(findings)
+      lines.push('', `findings=${findings.length} → ${rt.paths.findingsFile}`)
+      return lines.join('\n')
     }),
   })
 
@@ -1314,6 +1694,91 @@ export function apply(ctx, rawConfig = {}) {
       if (action === 'stats') return fmt(rt.ledger.stats())
       const res = await rt.ledger.verify()
       return `${res.ok ? 'OK' : 'TAMPERED'}  file=${res.file} records=${res.records} lastHash=${truncate(res.lastHash || '', 24)}${res.errors?.length ? `\nerrors:\n- ${res.errors.slice(0, 10).join('\n- ')}` : ''}`
+    }),
+  })
+
+  registerTool({
+    name: 'peel_hardening',
+    description: '由本轮发现生成分层加固清单：代码 / 网关边缘 / 基础设施 / 流程流水线，每条带优先级、动作与参考标准。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        layer: { type: 'string', enum: ['code', 'gateway', 'infra', 'process'], description: '只看某一层；缺省全部' },
+      },
+    },
+    output: textOutput,
+    execute: guardTool('peel_hardening', async (rt, args) => {
+      const triage = await new TriageStore(triageFile(rt.paths)).load()
+      const findings = enrichAttack(triage.apply(dedupeFindings(await readFindings(rt.paths.findingsFile))))
+      const result = buildHardening(findings)
+      if (args.layer) result.items = result.byLayer[args.layer] || []
+      await rt.ledger.log('hardening', { items: result.counts.total })
+      return summarizeHardening(result) + '\n\n' + result.items.map((i) => `[${i.priority}] ${i.layerLabel} · ${i.title}\n  ${i.actions.join('\n  ')}`).join('\n\n')
+    }),
+  })
+
+  registerTool({
+    name: 'peel_attackmap',
+    description: '攻击链映射：把发现按侦察→武器化→投递→利用→立足→后渗透→防御弱点阶段归类，并给 ATT&CK 战术、检测点与反制措施。',
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    output: textOutput,
+    execute: guardTool('peel_attackmap', async (rt) => {
+      const triage = await new TriageStore(triageFile(rt.paths)).load()
+      const findings = enrichAttack(triage.apply(dedupeFindings(await readFindings(rt.paths.findingsFile))))
+      const overview = attackOverview(findings)
+      return overview.map((s) => `${s.stage} (${s.tactics.join(', ')}) — ${s.count} 条\n` + s.findings.map((f) => `  [${f.severity}] ${f.title}`).join('\n')).join('\n\n') || '无发现'
+    }),
+  })
+
+  registerTool({
+    name: 'peel_ioc',
+    description: '导出蓝队 IOC 指标包：域名/URL/路径/头特征/组件指纹/载荷哈希，支持 json/text/csv。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        format: { type: 'string', enum: ['json', 'text', 'csv'], description: '默认 json' },
+      },
+    },
+    output: textOutput,
+    execute: guardTool('peel_ioc', async (rt, args) => {
+      const triage = await new TriageStore(triageFile(rt.paths)).load()
+      const findings = triage.apply(dedupeFindings(await readFindings(rt.paths.findingsFile)))
+      const pkg = buildIocPackage(findings, { auditor: rt.cfg.report.auditor, generatedAt: nowIso() })
+      const format = args.format || 'json'
+      const data = format === 'text' ? iocText(pkg) : format === 'csv' ? iocCsv(pkg) : fmt(pkg)
+      await rt.ledger.log('ioc.export', { format, count: pkg.count })
+      return summarizeIoc(pkg) + '\n\n' + data
+    }),
+  })
+
+  registerTool({
+    name: 'peel_replay',
+    description: '从审计账本（可选 HAR）重放请求并做差分复测：状态码/长度/正文相似度/标记是否仍在。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: { type: 'string', description: '只重放指定 action（如 probe）' },
+        target: { type: 'string', description: 'URL 子串过滤' },
+        har: { type: 'string', description: '可选 HAR 文件路径；缺省读账本' },
+        marker: { type: 'string', description: '复测标记，检查重放后是否仍出现' },
+      },
+    },
+    output: textOutput,
+    execute: guardTool('peel_replay', async (rt, args) => {
+      let records
+      if (args.har) {
+        const parsed = parseHar(JSON.parse(await fsp.readFile(path.resolve(rt.cfg.cwd, String(args.har)), 'utf8')))
+        records = parsed.entries.map((e) => ({ action: 'har', target: e.url, method: e.method }))
+      } else {
+        const text = await fsp.readFile(rt.paths.auditFile, 'utf8').catch(() => '')
+        records = parseLedgerText(text)
+      }
+      const result = await replayLedger(rt.http, { records, filter: { action: args.action || '', target: args.target || '' }, marker: args.marker || '' })
+      await rt.ledger.log('replay', { total: result.total })
+      return summarizeReplay(result)
     }),
   })
 

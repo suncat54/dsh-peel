@@ -3,6 +3,10 @@ pnpm-lock.yaml
 package-lock.json
 yarn.lock
 
+# 桌面端构建产物
+release/
+dist/
+
 # 运行产物（含目标信息，绝不入库）
 .peel/
 reports/

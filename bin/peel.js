@@ -32,6 +32,7 @@ import { callReaOnce, withRea } from '../lib/rea.js'
 import { shredFiles } from '../lib/evade.js'
 import { runTemplates, TEMPLATES } from '../lib/templates.js'
 import { fuzzPaths, fuzzParams, fuzzBackups, fuzzMethods, dictionaryStats } from '../lib/fuzz.js'
+import { dictionaryStats as builtinWordlistStats, loadWordlistDir, resolveWordlist } from '../lib/wordlists.js'
 import { runExploit, EXPLOITS } from '../lib/exploit.js'
 import { analyze as revAnalyze, summarize as revSummary, extractArchive } from '../lib/rev.js'
 import { discoverOrigins, summarizeOrigins } from '../lib/origin.js'
@@ -42,11 +43,27 @@ import { parseHar, summarizeHar } from '../lib/har.js'
 import { auditConfig, summarizeAudit } from '../lib/baseline.js'
 import { loadTemplates } from '../lib/templates.js'
 import { detectVulns, summarizeVulns } from '../lib/vulndb.js'
-import { runAssessment } from '../lib/assessment.js'
+import { runAssessment as runReadonlyAudit } from '../lib/assessment.js'
 import { TriageStore, triageFile, STATES } from '../lib/triage.js'
 import { formLogin, saveAuth, loadAuthFile, applyAuth } from '../lib/auth.js'
 import { exportBundle, readBundleFindings, diffFindings, summarizeDiff } from '../lib/bundle.js'
-import { redact, truncate, nowIso, formatDuration, parseKVList } from '../lib/util.js'
+import { redact, truncate, nowIso, formatDuration, parseKVList, isIp } from '../lib/util.js'
+import { VERSION } from '../lib/config.js'
+import { runAssessment, summarizeAssessment } from '../lib/workflow.js'
+import { runNuclei, filterTemplates, summarizeNuclei, loadNucleiDir } from '../lib/nuclei.js'
+import { builtinNucleiTemplates } from '../lib/nuclei-pack.js'
+import { scanUrl as scanSecretsUrl, scanDir as scanSecretsDir, scanText as scanSecretsText, toFindings as secretsToFindings, summarizeSecrets } from '../lib/secrets.js'
+import { dnsPosture, summarizeDns } from '../lib/dnsx.js'
+import { probeTls, summarizeTls } from '../lib/tlsx.js'
+import { scanWellKnown, summarizeWellKnown } from '../lib/wellknown.js'
+import { auditApi, summarizeApi } from '../lib/openapi.js'
+import { sweepTakeover, summarizeTakeover } from '../lib/takeover.js'
+import { scanProject, summarizeSca } from '../lib/sca.js'
+import { scanTree as scanSastTree, summarizeSast } from '../lib/sast.js'
+import { buildHardening, summarizeHardening } from '../lib/hardening.js'
+import { enrichAttack, attackOverview } from '../lib/attackmap.js'
+import { buildIocPackage, iocText, iocCsv, summarizeIoc } from '../lib/ioc.js'
+import { replayLedger, parseLedgerText, summarizeReplay, diffReplay, replayOne } from '../lib/replay.js'
 
 // ── 参数解析 ────────────────────────────────────────────────────────────
 export function parseArgs(argv = []) {
@@ -120,7 +137,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 0
   }
   if (command === 'version') {
-    out.print('peel 1.0.0')
+    out.print(`peel ${VERSION}`)
     return 0
   }
 
@@ -144,9 +161,10 @@ export async function main(argv = process.argv.slice(2)) {
   for (const w of rt.cfg.__warnings || []) console.error(`[peel] 配置告警: ${w}`)
 
   // fail-closed：guard 模式下没有清单就不发网络请求
-  const networkCommands = new Set(['audit', 'recon', 'probe', 'scan', 'exploit', 'waf', 'cluster', 'cve', 'login', 'crawl'])
+  const networkCommands = new Set(['assess', 'nuclei', 'secrets', 'posture', 'takeover', 'api', 'audit', 'recon', 'probe', 'scan', 'exploit', 'waf', 'cluster', 'cve', 'login', 'crawl', 'cloud', 'replay'])
   const fetchOnline = command === 'fetch' && !['status', 'extract'].includes(String(flags.action || ''))
-  const needsScope = networkCommands.has(command) || fetchOnline
+  const localOnlySecrets = command === 'secrets' && (flags.path || flags.text)
+  const needsScope = (networkCommands.has(command) && !localOnlySecrets) || fetchOnline
   if (needsScope && rt.guard.mode !== 'open' && !rt.guard.scope.targets.length) {
     out.print(
       [
@@ -169,19 +187,35 @@ export async function main(argv = process.argv.slice(2)) {
         return 0
       case 'doctor':
         return await cmdDoctor(rt, out)
+      case 'words':
+        return await cmdWords(rt, out, sub, flags)
       case 'scope':
         return await cmdScope(rt, out, sub, positional[2])
       case 'audit':
         return await cmdAudit(rt, out, sub || positional[2], flags)
       case 'recon':
         return await cmdRecon(rt, out, sub, positional[2], flags)
+      case 'assess':
+        return await cmdAssess(rt, out, sub || positional[2], flags)
+      case 'nuclei':
+        return await cmdNuclei(rt, out, sub || positional[2], flags)
+      case 'secrets':
+        return await cmdSecrets(rt, out, sub || positional[2], flags)
+      case 'posture':
+        return await cmdPosture(rt, out, sub || positional[2], flags)
+      case 'takeover':
+        return await cmdTakeover(rt, out, positional.slice(1), flags)
+      case 'api':
+        return await cmdApi(rt, out, sub || positional[2], flags)
+      case 'supply':
+        return await cmdSupply(rt, out, sub || positional[2], flags)
       case 'scan':
         return await cmdScan(rt, out, sub || positional[2], flags)
       case 'exploit':
         return await cmdExploit(rt, out, sub, flags)
       case 'rev':
         return await cmdRev(rt, out, sub || positional[2], flags)
-      case 'preset':      case 'preset':
+      case 'preset':
         return await cmdPreset(rt, out, sub, flags)
       case 'probe':
         return await cmdProbe(rt, out, sub, flags)
@@ -213,6 +247,16 @@ export async function main(argv = process.argv.slice(2)) {
         return await cmdReport(rt, out, flags)
       case 'ledger':
         return await cmdLedger(rt, out, sub, flags)
+      case 'hardening':
+        return await cmdHardening(rt, out, flags)
+      case 'attackmap':
+        return await cmdAttackMap(rt, out, flags)
+      case 'ioc':
+        return await cmdIoc(rt, out, flags)
+      case 'replay':
+        return await cmdReplay(rt, out, sub, flags)
+      case 'cloud':
+        return await cmdCloud(rt, out, sub, positional[2], flags)
       case 'clean':
         return await cmdClean(rt, out, flags)
       default:
@@ -229,9 +273,17 @@ const HELP = `peel — 授权范围内的安全评估工作台
 用法:
   peel init [--host example.com]                生成 peel.scope.json + peel.config.json 模板
   peel doctor                                   环境自检
+  peel words [表名] [--dir ./wordlists]         内置词表规模 / 打印词表 / 并入外部字典
   peel status                                   JSON 状态（scope/账本/http/scrapling/REA）
   peel scope show | check <url> | validate      作用域
   peel audit <url|host> [--max 100] [--depth 2] [--report]   一键只读审计（指纹→收录→暴露面→无参数探测），不跑破坏性检查
+  peel assess <url> [--mode quick|standard|deep] [--oast] [--report]   一站式评估（侦察→模板→姿态→API→密钥→报告）
+  peel nuclei <url> [--tags a,b] [--ids x,y] [--severity h,c] [--dir templates] [--oast]   nuclei 兼容模板
+  peel secrets <url> | --path <dir> | --text "..."     凭据扫描（打码，不验证不使用）
+  peel posture <domain|url> [--action dns|tls|wellknown|all] [--axfr] [--doh]   基础设施姿态
+  peel takeover <host...> | --file hosts.txt           子域接管检测
+  peel api <url> [--max-ops 20]                        OpenAPI / GraphQL 审计
+  peel supply [dir] [--online] [--no-sast] [--no-sbom] 供应链 SCA + SBOM + SAST
   peel recon fingerprint <url|host>             指纹 + 安全头 + 页面资产摘要
   peel recon subdomains <domain>                字典枚举 + crt.sh
   peel recon crtsh <domain>                     仅证书透明日志
@@ -257,6 +309,11 @@ const HELP = `peel — 授权范围内的安全评估工作台
   peel fetch <url> [--engine auto|http|stealth|playwright] [--crawl] [--depth 2]
   peel rea tools|call|open|analyze|web [--tool ...] [--path ...] [--procedure ...]
   peel report [--formats md,json,sarif] [--title T]
+  peel hardening [--layer code|gateway|infra|process]   由发现生成分层加固清单
+  peel attackmap                                        攻击链/ATT&CK 阶段映射总览
+  peel ioc [--format json|text|csv] [--out dir]         导出蓝队 IOC 指标包
+  peel replay [--action probe] [--target url] [--har f] [--marker TOKEN]   账本/HAR 重放差分
+  peel cloud bucket|metadata|cdn <url|domain> [--allow-external]
   peel ledger verify|tail [--n 20]|stats
   peel clean [--inject] [--all]
 
@@ -273,6 +330,30 @@ async function cmdInit(rt, out, flags, sub) {
   const cfgFile = path.join(rt.cfg.cwd, 'peel.config.json')
   await fs.writeFile(cfgFile, `${JSON.stringify(CONFIG_TEMPLATE_JSON, null, 2)}\n`, { flag: 'wx' }).catch(() => {})
   out.print(`已生成:\n- ${rt.paths.scopeFile}\n- ${cfgFile}（若已存在则保留原文件）\n\n下一步：编辑 targets/exclude/authorization，然后 peel doctor`)
+  return 0
+}
+
+async function cmdWords(rt, out, sub, flags) {
+  let merged = null
+  if (flags.dir) {
+    merged = await loadWordlistDir(path.resolve(rt.cfg.cwd, String(flags.dir)))
+    for (const e of merged.errors) out.print(`warn ${e.file || e.dir}: ${e.error}`)
+    out.print(`已并入外部字典：${Object.keys(merged.lists).length} 个文件`)
+  }
+  const stats = builtinWordlistStats()
+  const name = String(sub || '').trim()
+  if (!name) {
+    out.print(['peel words — 内置词表（可叠加 --dir 外部字典）', ...Object.entries(stats).map(([k, v]) => `  ${k.padEnd(12)} ${v}`)].join('\n'))
+    return 0
+  }
+  const list = resolveWordlist(name)
+  if (!list.length) {
+    out.print(`未知词表 ${name}；可选：${Object.keys(stats).join(', ')}`)
+    return 2
+  }
+  const limit = Number(flags.limit || 200)
+  out.print(list.slice(0, limit).join('\n'))
+  if (list.length > limit) out.print(`… 共 ${list.length} 条，用 --limit 调整`)
   return 0
 }
 
@@ -620,7 +701,7 @@ async function cmdAudit(rt, out, target, flags) {
   const url = /^https?:\/\//i.test(String(raw)) ? String(raw) : `https://${raw}`
   rt.guard.assert(url)
 
-  const res = await runAssessment(rt, {
+  const res = await runReadonlyAudit(rt, {
     url,
     maxPages: Number(flags.max || 100),
     depth: Number(flags.depth || 2),
@@ -1091,6 +1172,92 @@ async function cmdReport(rt, out, flags) {
   return 0
 }
 
+async function loadDecoratedFindings(rt) {
+  const triage = await new TriageStore(triageFile(rt.paths)).load()
+  return enrichAttack(triage.apply(dedupeFindings(await readFindings(rt.paths.findingsFile))))
+}
+
+async function cmdHardening(rt, out, flags) {
+  const findings = await loadDecoratedFindings(rt)
+  const result = buildHardening(findings)
+  if (flags.layer) {
+    const layer = String(flags.layer)
+    result.items = result.byLayer[layer] || []
+  }
+  await rt.ledger.log('hardening', { items: result.counts.total })
+  out.print(out.json ? result : summarizeHardening(result) + '\n\n' + result.items.map((i) => `[${i.priority}] ${i.layerLabel} · ${i.title}\n  ${i.actions.join('\n  ')}`).join('\n\n'))
+  return 0
+}
+
+async function cmdAttackMap(rt, out, flags) {
+  const findings = await loadDecoratedFindings(rt)
+  const overview = attackOverview(findings)
+  await rt.ledger.log('attackmap', { stages: overview.length, findings: findings.length })
+  out.print(out.json ? overview : overview.map((s) => `${s.stage} (${s.tactics.join(', ')}) — ${s.count} 条\n` + s.findings.map((f) => `  [${f.severity}] ${f.title}`).join('\n')).join('\n\n'))
+  return 0
+}
+
+async function cmdIoc(rt, out, flags) {
+  const findings = await loadDecoratedFindings(rt)
+  const pkg = buildIocPackage(findings, { target: flags.target || '', auditor: rt.cfg.report.auditor, generatedAt: nowIso() })
+  const format = String(flags.format || 'json')
+  let data
+  if (format === 'text') data = iocText(pkg)
+  else if (format === 'csv') data = iocCsv(pkg)
+  else data = JSON.stringify(pkg, null, 2)
+  if (flags.out) {
+    const dir = path.resolve(rt.cfg.cwd, String(flags.out))
+    await fs.mkdir(dir, { recursive: true })
+    const file = path.join(dir, `ioc-${Date.now().toString(36)}.${format === 'json' ? 'json' : format}`)
+    await fs.writeFile(file, data)
+    await rt.ledger.log('ioc.export', { file, format, count: pkg.count })
+    out.print(`ioc: ${file}\n${summarizeIoc(pkg)}`)
+    return 0
+  }
+  out.print(out.json || format === 'json' ? pkg : data)
+  return 0
+}
+
+async function cmdReplay(rt, out, sub, flags) {
+  let records = []
+  if (flags.har) {
+    const harText = await fs.readFile(path.resolve(rt.cfg.cwd, String(flags.har)), 'utf8')
+    const parsed = parseHar(JSON.parse(harText))
+    records = parsed.entries.map((e) => ({ action: 'har', target: e.url, method: e.method }))
+  } else {
+    const text = await fs.readFile(rt.paths.auditFile, 'utf8').catch(() => '')
+    records = parseLedgerText(text)
+  }
+  const result = await replayLedger(rt.http, {
+    records,
+    filter: { action: flags.action ? String(flags.action) : '', target: flags.target ? String(flags.target) : '' },
+    marker: flags.marker ? String(flags.marker) : '',
+  })
+  await rt.ledger.log('replay', { total: result.total, har: Boolean(flags.har) })
+  out.print(out.json ? result : summarizeReplay(result))
+  return 0
+}
+
+async function cmdCloud(rt, out, action, target, flags) {
+  const act = action || 'cdn'
+  if (!target) {
+    out.print('用法: peel cloud bucket|metadata|cdn <url|domain> [--allow-external]')
+    return 2
+  }
+  const url = /^https?:\/\//i.test(String(target)) ? String(target) : `https://${target}`
+  let result
+  if (act === 'bucket') {
+    result = await runCheck('bucket', rt.probeCtx, { url, allowExternal: bool(flags['allow-external']) })
+  } else if (act === 'metadata') {
+    result = await runCheck('metadata', rt.probeCtx, { url })
+  } else {
+    result = await runCheck('cdn', rt.probeCtx, { url })
+  }
+  await rt.addFindings(result.findings || [])
+  out.print(out.json ? result : (result.findings || []).map((f) => `[${f.severity}] ${f.title} — ${f.target}`).join('\n') || '无发现')
+  return 0
+}
+
 async function cmdLedger(rt, out, action, flags) {
   const act = action || 'verify'
   if (act === 'tail') {
@@ -1118,6 +1285,207 @@ async function cmdClean(rt, out, flags) {
   }
   const status = await injectStatus()
   out.print({ actions, inject: status })
+  return 0
+}
+
+async function cmdAssess(rt, out, url, flags) {
+  if (!url) {
+    out.print('用法: peel assess <url> [--mode quick|standard|deep] [--oast] [--report]')
+    return 2
+  }
+  const res = await runAssessment(rt, {
+    url,
+    mode: flags.mode ? String(flags.mode) : rt.cfg.assess.mode,
+    options: {
+      oast: bool(flags.oast),
+      port: flags.port ? Number(flags.port) : undefined,
+      fuzz: flags.fuzz === undefined ? undefined : bool(flags.fuzz),
+      wordLimit: flags['word-limit'] ? Number(flags['word-limit']) : undefined,
+      excludeTags: flags['exclude-tag'] ? list(flags['exclude-tag']) : rt.cfg.nuclei.excludeTags,
+    },
+  })
+  if (out.json) out.print(res)
+  else out.print(summarizeAssessment(res))
+  if (bool(flags.report)) {
+    await cmdReport(rt, out, { ...flags, formats: flags.formats })
+  }
+  return 0
+}
+
+async function cmdNuclei(rt, out, url, flags) {
+  if (!url) {
+    out.print('用法: peel nuclei <url> [--tags a,b] [--ids x,y] [--severity high,critical] [--dir templates] [--oast]')
+    return 2
+  }
+  const target = /^https?:\/\//i.test(url) ? url : `https://${url}`
+  rt.guard.assert(target)
+  const pack = builtinNucleiTemplates()
+  let templates = [...pack.templates]
+  const errors = [...pack.errors]
+  const dir = flags.dir || rt.cfg.nuclei.templatesDir
+  if (dir) {
+    const loaded = await loadNucleiDir(path.resolve(rt.cfg.cwd, String(dir)))
+    templates = templates.concat(loaded.templates)
+    errors.push(...loaded.errors)
+  }
+  templates = filterTemplates(templates, {
+    tags: flags.tags ? list(flags.tags) : rt.cfg.nuclei.tags,
+    ids: flags.ids ? list(flags.ids) : [],
+    severities: flags.severity ? list(flags.severity) : rt.cfg.nuclei.severities,
+    excludeTags: flags['exclude-tag'] ? list(flags['exclude-tag']) : rt.cfg.nuclei.excludeTags,
+  })
+  const oast = bool(flags.oast) ? await rt.ensureOast() : null
+  const res = await runNuclei({
+    http: rt.http,
+    base: new URL(target).origin,
+    templates,
+    threads: flags.threads ? Number(flags.threads) : rt.cfg.scan.threads,
+    timeoutMs: rt.cfg.scan.templateTimeoutMs,
+    oast,
+    ledger: rt.ledger,
+    maxRequests: flags.max ? Number(flags.max) : rt.cfg.nuclei.maxRequests,
+  })
+  await rt.addFindings(res.findings)
+  if (out.json) out.print(res)
+  else out.print(summarizeNuclei(res))
+  if (errors.length) out.text(`模板装载错误 ${errors.length}：${errors.slice(0, 5).map((e) => `${e.file || e.index}:${e.error}`).join(' | ')}`)
+  return 0
+}
+
+async function cmdSecrets(rt, out, target, flags) {
+  const minEntropy = flags['min-entropy'] ? Number(flags['min-entropy']) : rt.cfg.secrets.minEntropy
+  if (!target && !flags.path && !flags.text) {
+    out.print('用法: peel secrets <url> | --path <dir> | --text "..." [--min-entropy 3.3]')
+    return 2
+  }
+  if (flags.text) {
+    const secrets = scanSecretsText(String(flags.text), { source: 'inline', minEntropy })
+    const findings = secretsToFindings(secrets, { target: 'inline' })
+    await rt.addFindings(findings)
+    out.print(out.json ? { secrets, findings } : summarizeSecrets({ secrets, scanned: 1 }))
+    return 0
+  }
+  if (flags.path) {
+    const res = await scanSecretsDir(path.resolve(rt.cfg.cwd, String(flags.path)), { minEntropy })
+    await rt.addFindings(res.findings)
+    out.print(out.json ? res : summarizeSecrets(res))
+    return 0
+  }
+  const url = /^https?:\/\//i.test(target) ? target : `https://${target}`
+  rt.guard.assert(url)
+  const res = await scanSecretsUrl({ http: rt.http, url, maxAssets: flags.assets ? Number(flags.assets) : rt.cfg.secrets.maxAssets, minEntropy })
+  await rt.addFindings(res.findings)
+  out.print(out.json ? res : summarizeSecrets(res))
+  return 0
+}
+
+async function cmdPosture(rt, out, target, flags) {
+  if (!target) {
+    out.print('用法: peel posture <domain|url> [--action dns|tls|wellknown|all] [--axfr] [--doh]')
+    return 2
+  }
+  const host = target.replace(/^https?:\/\//i, '').replace(/[/:].*$/, '')
+  const baseUrl = /^https?:\/\//i.test(target) ? new URL(target).origin : `https://${host}`
+  rt.guard.assert(baseUrl)
+  const action = String(flags.action || 'all')
+  const findings = []
+  const result = {}
+  if ((action === 'dns' || action === 'all') && !isIp(host)) {
+    result.dns = await dnsPosture({
+      domain: host,
+      servers: rt.cfg.recon.dnsServers,
+      axfr: flags.axfr === undefined ? rt.cfg.dns.axfr : bool(flags.axfr),
+      doh: flags.doh === undefined ? rt.cfg.dns.doh : bool(flags.doh),
+      dkimSelectors: rt.cfg.dns.dkimSelectors,
+    })
+    findings.push(...result.dns.findings)
+    if (!out.json) out.print(summarizeDns(result.dns))
+  }
+  if (action === 'tls' || action === 'all') {
+    result.tls = await probeTls({ host, port: flags.port ? Number(flags.port) : rt.cfg.tls.port, timeoutMs: rt.cfg.tls.timeoutMs, checkVersions: rt.cfg.tls.checkVersions })
+    findings.push(...result.tls.findings)
+    if (!out.json) out.print(summarizeTls(result.tls))
+  }
+  if (action === 'wellknown' || action === 'all') {
+    result.wellKnown = await scanWellKnown({ http: rt.http, base: baseUrl })
+    findings.push(...result.wellKnown.findings)
+    if (!out.json) out.print(summarizeWellKnown(result.wellKnown))
+  }
+  await rt.addFindings(findings)
+  if (out.json) out.print({ target: host, findings, ...result })
+  return 0
+}
+
+async function cmdTakeover(rt, out, hosts, flags) {
+  let list0 = hosts.filter(Boolean)
+  if (flags.file) {
+    const text = await fs.readFile(path.resolve(rt.cfg.cwd, String(flags.file)), 'utf8')
+    list0 = list0.concat(text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))
+  }
+  if (!list0.length) {
+    out.print('用法: peel takeover <host...> | --file hosts.txt')
+    return 2
+  }
+  const allowed = []
+  const skipped = []
+  for (const host of list0.map((h) => h.replace(/^https?:\/\//i, '').replace(/[/:].*$/, ''))) {
+    const verdict = rt.guard.check(`https://${host}/`)
+    if (verdict.allowed || rt.guard.mode === 'open') allowed.push(host)
+    else skipped.push(`${host}（${verdict.reason}）`)
+  }
+  if (!allowed.length) {
+    out.print(`全部主机不在授权范围：\n- ${skipped.join('\n- ')}`)
+    return 2
+  }
+  const res = await sweepTakeover({ hosts: allowed, http: rt.http, threads: flags.threads ? Number(flags.threads) : 12, dnsServers: rt.cfg.recon.dnsServers })
+  await rt.addFindings(res.findings)
+  if (out.json) out.print({ ...res, skipped })
+  else out.print(summarizeTakeover(res))
+  return 0
+}
+
+async function cmdApi(rt, out, url, flags) {
+  if (!url) {
+    out.print('用法: peel api <url> [--max-ops 20]')
+    return 2
+  }
+  const target = /^https?:\/\//i.test(url) ? url : `https://${url}`
+  rt.guard.assert(target)
+  const res = await auditApi({
+    http: rt.http,
+    base: new URL(target).origin,
+    maxOps: flags['max-ops'] ? Number(flags['max-ops']) : rt.cfg.api.maxOps,
+  })
+  await rt.addFindings(res.findings)
+  if (out.json) out.print(res)
+  else out.print(summarizeApi(res))
+  return 0
+}
+
+async function cmdSupply(rt, out, target, flags) {
+  const dir = path.resolve(rt.cfg.cwd, String(target || flags.path || '.'))
+  const result = {}
+  const findings = []
+  if (!bool(flags['no-sca'])) {
+    result.sca = await scanProject(dir, { online: bool(flags.online), maxFiles: rt.cfg.sca.maxFiles })
+    findings.push(...result.sca.findings)
+    if (!out.json) out.print(summarizeSca(result.sca))
+    if (!bool(flags['no-sbom']) && result.sca.components.length) {
+      const outDir = path.join(rt.paths.dataDir, 'sbom')
+      await fs.mkdir(outDir, { recursive: true })
+      const file = path.join(outDir, `${path.basename(dir) || 'project'}.cdx.json`)
+      await fs.writeFile(file, `${JSON.stringify(result.sca.sbom, null, 2)}\n`, 'utf8')
+      result.sbomFile = file
+      if (!out.json) out.print(`sbom: ${file}`)
+    }
+  }
+  if (!bool(flags['no-sast']) && rt.cfg.sast.enabled !== false) {
+    result.sast = await scanSastTree(dir, { maxFiles: rt.cfg.sast.maxFiles, maxBytes: rt.cfg.sast.maxBytes })
+    findings.push(...result.sast.findings)
+    if (!out.json) out.print(summarizeSast(result.sast))
+  }
+  await rt.addFindings(findings)
+  if (out.json) out.print({ dir, findings, ...result })
   return 0
 }
 

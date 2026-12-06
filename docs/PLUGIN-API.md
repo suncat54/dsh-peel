@@ -76,6 +76,13 @@ const guardTool = (toolName, fn) => async (args = {}) => {
 | `peel_scope` | `action?: show\|check\|init\|validate`, `url?`, `host?` | 判定结果或清单 |
 | `peel_recon` | `action?: fingerprint\|subdomains\|crtsh\|dirs\|assets\|ports`, `target`(必填), `words?`, `ports?`, `limit?` | 文本表 |
 | `peel_probe` | `check`(必填，逗号分隔), `url`(必填), `param?`, `token?`, `delaySeconds?`, `identities?`, `upload?` | 每个检查的 observed + findings |
+| `peel_assess` | `url`(必填), `mode?: quick\|standard\|deep`, `port?`, `oast?`, `fuzz?`, `wordLimit?`, `excludeTags?` | 阶段统计 + findings 摘要 |
+| `peel_nuclei` | `url`(必填), `templatesDir?`, `tags?`, `ids?`, `severities?`, `excludeTags?`, `threads?`, `maxRequests?`, `oast?` | tested/hit/skipped + 命中列表 |
+| `peel_secrets` | `url?`, `path?`, `text?`, `maxAssets?`, `minEntropy?` | 打码命中 + 规则统计 |
+| `peel_posture` | `target`(必填), `action?: dns\|tls\|wellknown\|all`, `port?`, `axfr?`, `doh?` | 分数/评级/文件清单 + findings |
+| `peel_takeover` | `hosts?`, `target?`, `threads?` | 每主机 verdict + CNAME 链 |
+| `peel_api` | `url`(必填), `maxOps?`, `specPaths?`, `graphqlPaths?` | 规范/操作/匿名对照结果 |
+| `peel_supply` | `path?`, `online?`, `sast?`, `sbom?` | 组件/命中/SBOM 路径 + SAST |
 | `peel_fetch` | `action?: fetch\|crawl\|extract\|session\|screenshot\|status`, `url?`, `urls?`, `html?`, `selector?`, `selectors?`, `markdown?`, `cookies?`, `headers?`, `engine?`, `depth?`, `limit?`, `sameOrigin?` | 正文/Markdown/抽取结果；截图返回路径 |
 | `peel_cluster` | `action?: compare\|watch`, `urls?`, `file?`, `domain?`, `threshold?`, `stateFile?` | 簇列表 / 新增子域 |
 | `peel_rea` | `action?: tools\|manifest\|open\|overview\|list\|strings\|analyze\|pseudo\|xrefs\|inspect\|extract\|web\|bundle\|triage\|unknowns\|evidence\|call`, `tool?`, `args?`, `path?`, `procedure?`, `address?`, `cdp?`, `target?`, `out?`, `list?` | 上游文本 / triage 结构化摘要 |
@@ -101,7 +108,7 @@ const guardTool = (toolName, fn) => async (args = {}) => {
  ├─ apply(ctx, config)
  │    ├─ 注册 peel:brief 段（可关）
  │    ├─ 可选：写 prompt-inject.md
- │    └─ 注册 10 个工具（各自 ctx.effect）
+ │    └─ 注册 28 个工具（各自 ctx.effect）
  │
 首次调用任一工具
  └─ createRuntime()

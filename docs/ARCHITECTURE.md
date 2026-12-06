@@ -5,7 +5,7 @@
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │ 调用面                                                       │
-│   index.js（DSH 工具：10 个）      bin/peel.js（CLI）        │
+│   index.js（DSH 工具：28 个）      bin/peel.js（CLI）        │
 └───────────────┬─────────────────────────────┬───────────────┘
                 │ 同一套门面                   │
 ┌───────────────▼─────────────────────────────▼───────────────┐
@@ -32,6 +32,21 @@
 **单向依赖**：上层可以调下层，下层不认识上层。`probe.js` 不知道 DSH 存在，`index.js` 也不实现检查逻辑——所以 CLI 与插件的行为天然一致，测试也只需要测 lib。
 
 ## 2. 模块契约
+
+### 2.0 白帽能力分层（v4）
+
+```
+资产面   recon / fuzz / cluster / crawler / origin / har
+验证面   probe（28 项检查） / diff（置信度引擎） / java（Java 生态） / exploit（proofOnly）
+模板面   nuclei（YAML 引擎 + 41 条内置模板） / templates（JSON 模板，53 条） / wordlists（内置词表 + 外部字典）
+姿态面   dnsx / tlsx / wellknown / takeover
+接口面   openapi（OpenAPI + GraphQL）
+代码面   secrets / sca（SBOM） / sast / rev / rea
+交付面   evidence / cvss / compliance / triage / bundle / report
+编排面   workflow（assess quick|standard|deep）
+```
+
+所有网络动作仍然只经过 `http.js` → `scope.js`；DNS/TLS 只读探测不触碰 HTTP 作用域闸门，但 host 必须在 `targets` 内（`peel_posture`/`peel_takeover` 会先 `guard.assert`/`guard.check`）。
 
 ### 2.1 `scope.js`
 
@@ -109,6 +124,42 @@ runCheck(name, ctx, args) → {ok, check, findings, observed?, elapsedMs, error?
 3. **量化差异**（相似度、状态码、耗时、回连命中）；
 4. **产出 Finding**，把对照数据放进 `evidence`。
 
+### 2.4.1 `diff.js`（置信度引擎）
+
+纯函数 + 采样器，**不构造 Finding**，只回答"这个差异有多可信"：
+
+```ts
+sampleBaseline(ctx, url, {samples, gapMs})
+  → {status, text, length, elapsedMs, noise: {minSimilarity, lengthJitter, statusStable}}
+compareToBaseline(baseline, res, {margin})
+  → {sim, floor, drop, lengthDelta, statusShift, above}
+reflectionContext(html, needle)
+  → {context, executable, raw, score, encoded, note}
+timingProbe(ctx, makeUrl, {delaySeconds, attempts})
+  → {confirmed, single, baselineMs, injectedMs, thresholdMs, spreadMs}
+gradeConfidence(signals) → {level: 'confirmed'|'likely'|'tentative', score, reasons}
+```
+
+| 概念 | 做法 |
+|---|---|
+| 噪声地板 | 同一 URL 采样 2-3 次，取两两相似度最小值；页面自己会抖的部分不算信号 |
+| 归一化 | UUID / 时间戳 / CSRF token / 长随机串替换成占位符后再比对 |
+| 上下文 | 按 `<script>`、`<style>`、注释、标签内引号状态判定回显位置与可执行性 |
+| 延时 | 两次独立采样都超过 `baselineMax + delay*0.7` 且抖动可控 → confirmed，否则 single |
+| 打分 | 带外回调 70、求值标记 55、可执行回显 55、真假对照 30、错误指纹 30、SQLi 布尔 30、控制差异 15、重复一致 5，再按 (1 - 噪声地板) × 40 扣分 |
+
+### 2.4.2 `java.js`（Java 生态）
+
+```ts
+JAVA_FINGERPRINTS: Array<{id, product, severity, path, matchers[], cve[], remediation, tags}>
+detectJavaStack(ctx, {url, maxPaths}) → {base, hits[], shiro, struts, fastjson, tested, errors, limitations}
+fingerprintHit(fp, res) → boolean
+```
+
+matcher 类型：`status | word | regex | header | absent-header | length-gt`。全部走只读 GET，
+Fastjson 只用一次 `@type` 探测读错误串；Shiro 只发一个不可解密的 `rememberMe` 观察回 `deleteMe`。
+反序列化/OGNL/JNDI 的利用不在此模块内 —— 只输出 `JAVA_PAYLOAD_MATRIX` 文本矩阵。
+
 ### 2.5 `scrapling.js` / `python/peel_scrapling`
 
 进程协议：
@@ -175,6 +226,10 @@ peel_probe(check=xss, url=..., param=q)
 4. 在 `test/fixture-server.mjs` 加一条会触发它的路由，补测试。
 
 不需要改 `index.js` —— `peel_probe` 的 `check` 枚举从 `CHECKS` 生成。
+
+### 加一个 nuclei 模板
+
+把 YAML 放进任意目录，用 `peel_nuclei --dir <dir>` 或配置 `nuclei.templatesDir` 加载；也可以追加到 `lib/nuclei-pack.js` 的内置数组。模板只走 `http[]` 子集，`{{interactsh-url}}` 自动接本地 OAST。
 
 ### 加一个 recon 动作
 

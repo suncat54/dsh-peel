@@ -50,6 +50,21 @@ ok   ledger       records=12
 
 `rea` FAIL 不影响其他能力：`peel_rea` 会给出安装提示，别的一切照常。
 
+## `peel words`
+
+```bash
+peel words                                  # 各词表规模
+peel words java --limit 20                  # 打印某个词表
+peel words --dir ./wordlists                # 把外部字典并入内置（按文件名匹配：dirs.txt / passwords.txt…）
+peel words --dir ./wordlists dirs --limit 50
+```
+
+内置词表（v4.1）：`dirs` 467、`params` 217、`subdomains` 226、`api` 32、`actuator` 30、
+`sensitive` 62、`java` 139、`middleware` 66、`cloud` 31、`passwords` 57、`creds` 14。
+
+外部字典目录规则：一行一个词，`#` 注释与空行忽略；文件名 = 词表名（`dirs.txt` → `dirs`）。
+`peel scan --wordlists-dir ./wordlists` 会在本次扫描里直接并入，不改内置表；`peel words --dir` 只影响当前进程。
+
 ## `peel status`
 
 完整 JSON：`{version, cwd, configFile, dataDir, scopeFile, cfg, guard, ledger, http, oast, scrapling, rea, findings}`。口令类字段已打码。
@@ -122,27 +137,148 @@ peel probe openredirect --url 'https://acme.test/go?next=/' --param next
 peel probe graphql      --url https://acme.test/graphql
 peel probe upload --safe-only=false --url https://acme.test/upload --field file
 peel probe creds  --safe-only=false --url https://acme.test/login
+peel probe cmdi         --url 'https://acme.test/ping?host=x' --param host --delay 4
+peel probe xxe          --url https://acme.test/api/xml
+peel probe lfi          --url 'https://acme.test/dl?file=x' --param file
+peel probe java         --url https://acme.test/        # Actuator/Jolokia/Shiro/Fastjson…
+peel probe race         --url https://acme.test/api/ticket --concurrency 10
+peel probe ratelimit    --url https://acme.test/login --requests 20
+peel probe param-pollution --url 'https://acme.test/s?q=1' --param q
+peel probe domxss       --url https://acme.test/
+peel probe second-order --url 'https://acme.test/comment?mark=X' --param mark
+peel probe http-verb    --url https://acme.test/api
+peel probe bypass-matrix --url https://acme.test/admin
+peel probe headers2     --url https://acme.test/
 peel probe headers,xss,sqli --url '...' --param q      # 逗号分隔批跑
 ```
+
+v4.1 起每个检查都走同一套置信度打分（`lib/diff.js`）：多重采样基线 → 噪声地板 →
+上下文/双点复测 → `confirmed|likely|tentative` + 分数 + 理由。`--json` 输出里能看到
+`evidence.reasons` 与 `evidence.score`，报告里也会带上。
 
 | 检查 | 需要 param | 破坏性 | 判据 |
 |---|---|---|---|
 | `headers` | – | – | 缺 HSTS/CSP/XCTO/Referrer；Cookie 缺 HttpOnly/Secure；CORS `*` 或 `*`+credentials |
-| `xss` | ✅ | – | 载荷原文回显且处于可执行上下文（含编码变体） |
-| `sqli` | ✅ | – | 真假条件响应相似度差 > 0.25；或 `SLEEP(n)` 使耗时增加 ≥ 0.8n 秒 |
+| `xss` | ✅ | – | 回显落在可执行上下文（HTML 文本/属性逃逸/脚本块/脚本字符串）；编码回显只给 tentative |
+| `sqli` | ✅ | – | 真假条件差异超过基线噪声地板且两次复现；或 DB 错误指纹；或两点延时均成立 |
 | `ssrf` | ✅ | – | OAST 回连命中，或响应里出现内网内容 |
 | `idor` | ✅ | – | 两身份均 2xx 且正文相似度 > 0.95 |
 | `authbypass` | – | – | 401/403 后，10 种头部 + 12 种路径变形使状态降到 <400 |
 | `jwt` | – | – | `alg=none` 被接受；或弱密钥爆破成功 |
 | `traversal` | ✅ | – | 响应含 `root:x:0:0` 或 `[fonts]` |
+| `lfi` | ✅ | – | 相对/绝对/wrapper/scheme 十种写法中任一读到文件特征（passwd/win.ini/web.xml/environ/base64） |
 | `upload` | – | ✅ | 上传后匿名回读 marker |
 | `openredirect` | ✅ | – | `Location` 指向外部域 |
 | `graphql` | – | – | 内省查询返回 `__schema`（类型/查询入口可读） |
 | `waf` | – | – | 6 个必拦载荷 + 响应头/拦截页特征 |
 | `waf-bypass` | ✅ | – | 原始载荷被拦、编码变体没被拦 |
+| `cmdi` | ✅ | – | `echo TOKEN$((7*7))` 被求值成 `TOKEN49`（原样回显不算）；或 `sleep` 两点延时 |
+| `xxe` | – | – | 实体读到 `/etc/passwd`、`win.ini`，或 OAST 收到回连 |
+| `java` | – | – | 18 条 Java 指纹命中（Actuator/Gateway/Jolokia/Druid/Nacos/Apollo/Sentinel/H2/Tomcat/WebLogic/Shiro/Fastjson/Struts2…） |
 | `creds` | – | ✅ | 登录跳转/关键字命中 |
+| `cors` | – | – | Origin 被原样回显；同时 `allow-credentials: true` 判 high |
+| `clickjacking` | – | – | 既无 X-Frame-Options 也无 CSP `frame-ancestors` |
+| `csrf` | – | – | POST 表单没有任何 token 字段 |
+| `hostheader` | – | – | `Host` / `X-Forwarded-Host` 被回显进正文或 Location |
+| `cachepoison` | – | – | 未键控头被回显且响应带缓存标记（单次 + cache-buster） |
+| `methods` | – | – | `TRACE` 返回 200；`Allow` 含 PUT/DELETE/PATCH |
+| `sourcemap` | – | – | `.map` 200 且含 `sources`（可还原前端源码） |
+| `ssti` | ✅ | – | `{{7*7}}`、`${7*7}` 等被求值为 `49` |
+| `nosqli` | ✅ | – | `[$ne]`/`[$gt]`/`[$regex]` 使响应显著变化 |
+| `crlf` | ✅ | – | 注入的 `X-Peel-Crlf` 出现在响应头或正文 |
+| `race` | – | – | N 路并发全部成功且基线也成功，提示限额/状态竞态 |
+| `ratelimit` | – | – | 短窗口连发无 429/503/Retry-After |
+| `param-pollution` | ✅ | – | 同名多值时应用取首值或末值，存在解析差 |
+| `domxss` | – | – | 页面/外链 JS 中 sink 与 hash/search/referrer/postMessage 邻近（线索级） |
+| `second-order` | ✅ | – | 唯一标记写入后在结果页/列表/JS 回显 |
+| `http-verb` | – | – | 信任 `X-HTTP-Method-Override`/`_method` 把 GET 翻成 DELETE 等并 2xx |
+| `bypass-matrix` | – | – | 401/403 经路径变体或内网 IP 头降到 2xx |
+| `headers2` | – | – | CSP 指令缺失/unsafe-inline、会话 Cookie 标记缺失、嵌入/缓存/Referrer/nosniff 分解 |
+| `cdn` | – | – | Cloudflare/Akamai/Imperva/CloudFront/阿里云/腾讯云/Fastly 指纹 |
 
 `--delay` 覆盖 `probe.delaySeconds`；`--oast-domain` 覆盖自带回调域名。
+
+## `peel assess`
+
+```bash
+peel assess https://acme.test --mode quick           # 1-2 分钟：指纹/头/模板/姿态
+peel assess https://acme.test                        # standard：+ API/密钥/只读验证
+peel assess https://acme.test --mode deep --oast     # + 目录发现/接管/全量模板
+peel assess https://acme.test --mode standard --report
+```
+
+分档说明：
+
+| mode | 阶段 | 典型耗时 |
+|---|---|---|
+| `quick` | 指纹、headers、critical/high 模板、DNS/TLS、well-known | 1–2 min |
+| `standard` | + medium 模板、OpenAPI/GraphQL、页面/JS 密钥、authbypass/graphql/cors/csrf/clickjacking/methods | 3–8 min |
+| `deep` | + low/info 模板、目录发现（120 词）、子域接管 | 8–20 min |
+
+任何一档都不含写入/爆破/DoS；破坏性检查仍需 `probe.safeOnly=false`。
+
+## `peel nuclei`
+
+```bash
+peel nuclei https://acme.test
+peel nuclei https://acme.test --tags exposure,cve
+peel nuclei https://acme.test --severity critical,high
+peel nuclei https://acme.test --ids CVE-2021-44228 --oast
+peel nuclei https://acme.test --dir ./nuclei-templates
+```
+
+- 内置 41 个白帽模板：暴露面（.git/.env/私钥/备份）、管理面板、错误配置、已知 CVE 无害指纹。
+- 外置模板支持 nuclei v2/v3 常用子集：`http[]`、payloads/attack、matchers（word/regex/status/dsize/size）、extractors、`{{interactsh-url}}`。
+- 默认排除 `dos/fuzz/intrusive/bruteforce` tag；OAST 模板在未开 `--oast` 时跳过。
+
+## `peel secrets`
+
+```bash
+peel secrets https://acme.test
+peel secrets --path ./repo
+peel secrets --text 'AKIA...'
+```
+
+50+ 产品前缀规则（AWS/GCP/Azure/GitHub/GitLab/Slack/Stripe/OpenAI/…）+ 关键词高熵规则；输出前 4 后 4 打码，**不验证、不使用**。
+
+## `peel posture`
+
+```bash
+peel posture acme.test                  # DNS + TLS + well-known
+peel posture acme.test --action dns     # SPF/DMARC/DKIM/CAA/AXFR/泛解析
+peel posture acme.test --action tls --port 443
+peel posture acme.test --action wellknown
+```
+
+TLS 评级 A+…F：协议版本、证书有效期/SAN/签名算法、密钥长度、前向保密。
+
+## `peel takeover`
+
+```bash
+peel takeover www.acme.test static.acme.test
+peel takeover --file hosts.txt
+```
+
+解析 CNAME 链 → 匹配 40+ 托管服务指纹 → 比对"未认领"页面；只检查授权范围内主机。
+
+## `peel api`
+
+```bash
+peel api https://acme.test
+peel api https://acme.test --max-ops 40
+```
+
+发现 OpenAPI/Swagger 文档，统计未声明认证的操作，对"声明需认证"的 GET 做匿名对照（BOLA 线索）；GraphQL 内省与字段建议泄漏。
+
+## `peel supply`
+
+```bash
+peel supply                    # 当前目录：SCA + SBOM + SAST
+peel supply ./repo --online    # 额外查 OSV
+peel supply ./repo --no-sast --no-sbom
+```
+
+解析 `package-lock/yarn.lock/pnpm-lock/requirements/pom/gradle/go.mod/composer.lock/Gemfile.lock/Cargo.lock`，匹配内置漏洞库，导出 `.peel/sbom/<name>.cdx.json`（CycloneDX 1.5）。
 
 ## `peel fetch`
 
@@ -217,9 +353,11 @@ peel scan https://acme.test --ids git-config,env-file --json
 
 | 模式 | 内容 |
 |---|---|
-| `templates` | 36 个模板：源码/配置泄露、Java 生态、中间件面板、调试端点 |
-| `fuzz` | 目录爆破（180+ 词、扩展排列、递归）、备份排列、参数发现、方法探测 |
+| `templates` | 53 个模板：源码/配置泄露、Java 生态（Actuator/Gateway/Jolokia/Nacos/Apollo/Sentinel）、中间件面板（RabbitMQ/Kong/MinIO/Harbor/Docker Registry）、调试端点 |
+| `fuzz` | 目录爆破（460+ 词、扩展排列、递归）、备份排列、参数发现、方法探测 |
 | `full` | 两者都跑（默认） |
+
+`--wordlists-dir <dir>` 并入外部字典，`--wordlist <name>` 指定内置子表（`dirs`/`java`/`middleware`/`cloud`/`passwords`）。
 
 默认 `preset=balanced`（10 req/s、并发 8、threads 16）；`intense` 不限速、threads=64，仅隔离靶场显式开启。`--no-params` 可跳过参数发现。
 
@@ -369,6 +507,51 @@ peel ledger verify   # OK / TAMPERED + 行号
 peel ledger tail --n 20
 peel ledger stats
 ```
+
+## `peel hardening`
+
+```bash
+peel hardening                          # 全部四层
+peel hardening --layer code             # 只看代码层
+peel hardening --layer gateway
+```
+
+由本轮发现生成加固清单：`code` / `gateway` / `infra` / `process`，每条带优先级、动作与 ASVS/CWE/OWASP 引用，并关联对应发现。
+
+## `peel attackmap`
+
+把发现按侦察→武器化→投递→利用→立足→后渗透→防御弱点归类，输出 ATT&CK 战术、检测点与反制措施。
+
+## `peel ioc`
+
+```bash
+peel ioc --format json
+peel ioc --format text
+peel ioc --format csv --out ./.peel/ioc
+```
+
+导出蓝队指标：域名 / URL / 路径 / 头特征 / 组件指纹 / 载荷哈希。`text` 一行一条便于贴进 WAF/防火墙。
+
+## `peel replay`
+
+```bash
+peel replay --action probe --target /api
+peel replay --har traffic.har --marker PEEL2ND
+```
+
+从账本（默认）或 HAR 还原请求重放，差分输出状态码、长度差、正文相似度、标记是否仍在，用于修复后复测。
+
+## `peel cloud`
+
+```bash
+peel cloud cdn     https://acme.test
+peel cloud metadata https://acme.test
+peel cloud bucket  acme.test --allow-external
+```
+
+- `cdn`：边缘/CDN 厂牌指纹；
+- `metadata`：云元数据端点可达性线索（不读取临时凭据）；
+- `bucket`：对象存储命名枚举，**默认只派生候选名不发请求**，`--allow-external` 才向第三方云发只读 HEAD/GET。
 
 ## `peel clean`
 

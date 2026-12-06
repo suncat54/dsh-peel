@@ -16,13 +16,14 @@
  *   /upload, /uploads/*  → upload
  */
 import http from 'node:http'
-import { URL } from 'node:url'
+import { URL, pathToFileURL } from 'node:url'
+import path from 'node:path'
 
 const PAGE = (title, body = '') => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`
 
 export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
   const uploads = new Map()
-  const state = { requests: 0, lastHeaders: null, delays: [] }
+  const state = { requests: 0, lastHeaders: null, delays: [], seedValue: '' }
 
   const server = http.createServer(async (req, res) => {
     state.requests += 1
@@ -38,6 +39,46 @@ export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
     const send = (status, body, headers = {}) => {
       res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...headers })
       res.end(body)
+    }
+
+    if (req.method === 'POST' && url.pathname === '/xxe') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      if (/file:\/\/\/etc\/passwd/.test(raw)) {
+        return send(200, '<peel><name>root:x:0:0:root:/root:/bin/bash</name></peel>', { 'Content-Type': 'application/xml' })
+      }
+      if (/file:\/\/\/c:\/windows\/win\.ini/i.test(raw)) {
+        return send(200, '<peel><name>[fonts]</name></peel>', { 'Content-Type': 'application/xml' })
+      }
+      const oob = raw.match(/SYSTEM\s+"(http:\/\/[^"]+)"/i)
+      if (oob) {
+        // 模拟"解析了外部实体并把请求打出去"
+        try {
+          await new Promise((resolve) => {
+            const r = http.get(oob[1], () => resolve())
+            r.on('error', () => resolve())
+            r.setTimeout(1500, () => {
+              r.destroy()
+              resolve()
+            })
+          })
+        } catch {
+          /* 忽略：靶场不关心回连结果 */
+        }
+        return send(200, '<peel><name>oob</name></peel>', { 'Content-Type': 'application/xml' })
+      }
+      return send(200, '<peel><name>ok</name></peel>', { 'Content-Type': 'application/xml' })
+    }
+
+    if (req.method === 'POST' && url.pathname === '/') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      if (/"@type"\s*:/.test(raw)) {
+        return send(400, JSON.stringify({ error: 'autoType is not support. ' + (raw.match(/"@type"\s*:\s*"([^"]+)"/) || [])[1] }), {
+          'Content-Type': 'application/json',
+        })
+      }
+      return send(200, JSON.stringify({ ok: true }), { 'Content-Type': 'application/json' })
     }
 
     if (req.method === 'POST' && url.pathname === '/login') {
@@ -65,6 +106,10 @@ export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
       return send(200, content, { 'Content-Type': 'text/plain' })
     }
 
+    if (req.method === 'TRACE') {
+      return send(200, 'TRACE / HTTP/1.1\r\nHost: fixture', { 'Content-Type': 'message/http' })
+    }
+
     switch (url.pathname) {
       case '/':
         return send(
@@ -74,7 +119,9 @@ export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
             <h1>fixture</h1><a href="/search?q=hello">search</a><a href="/admin">admin</a>
             <form action="/login" method="post"><input name="username"><input name="password"></form>
             <script src="/app.js"></script></body></html>`,
-          { 'Set-Cookie': 'sid=abc; Path=/' },
+          {
+            'Set-Cookie': /rememberMe/i.test(String(req.headers.cookie || '')) ? 'rememberMe=deleteMe; Path=/' : 'sid=abc; Path=/',
+          },
         )
 
       case '/app.js':
@@ -243,6 +290,38 @@ export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
         return send(200, PAGE('exec', 'no output'))
       }
 
+      // ── v4.1：命令注入 / LFI / Java 生态靶点 ──────────────────────
+      case '/cmd': {
+        const c = url.searchParams.get('c') || ''
+        const sleep = c.match(/sleep\s+(\d+)/i)
+        if (sleep) await new Promise((r) => setTimeout(r, Number(sleep[1]) * 1000))
+        const evaluated = c.match(/echo\s+([a-z0-9]+)\$\(\(7\*7\)\)/i)
+        if (evaluated) return send(200, PAGE('cmd', `<pre>${evaluated[1]}49</pre>`))
+        return send(200, PAGE('cmd', `<pre>${c}</pre>`))
+      }
+
+      case '/index.action':
+        return send(200, PAGE('struts2 index', '<h1>struts2 action ok</h1>'))
+
+      case '/jolokia/list':
+        return send(200, JSON.stringify({ 'java.lang:type=Memory': { op: {} }, 'com.example:type=Reload': { op: { reloadByURL: {} } } }), {
+          'Content-Type': 'application/json',
+        })
+
+      case '/actuator/gateway/routes':
+        return send(200, JSON.stringify([{ route_id: 'r1', uri: 'http://example.test', predicates: [{ name: 'Path', args: { _genkey_0: '/**' } }] }]), {
+          'Content-Type': 'application/json',
+        })
+
+      case '/nacos/v1/console/server/state':
+        return send(200, JSON.stringify({ version: '2.2.0', standalone_mode: 'standalone' }), { 'Content-Type': 'application/json' })
+
+      case '/h2-console':
+        return send(200, '<html><title>H2 Console</title><body>h2-console login</body></html>')
+
+      case '/manager/html':
+        return send(401, 'tomcat manager', { 'WWW-Authenticate': 'Basic realm="Tomcat Manager Application"' })
+
       case '/ssti': {
         const name = url.searchParams.get('name') || ''
         if (name.includes('7*7')) return send(200, PAGE('ssti', name.replace(/[{}%<>#*$\s]/g, '').includes('7777777') ? '7777777' : '49'))
@@ -264,6 +343,81 @@ export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
         }
         return send(200, PAGE('union', '<div class="row">1 alice</div>'))
       }
+
+      // ── v4：白帽检查靶点 ──────────────────────────────────────────
+      case '/cors-reflect': {
+        const origin = req.headers.origin || ''
+        return send(200, PAGE('cors', 'ok'), { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' })
+      }
+      case '/csrf-form':
+        return send(200, PAGE('csrf', '<form action="/login" method="post"><input name="username"><input name="password"></form>'))
+      case '/hostheader': {
+        const h = req.headers['x-forwarded-host'] || req.headers.host || ''
+        return send(200, PAGE('host', `<a href="http://${h}/login">login</a>`))
+      }
+      case '/cache-reflect': {
+        const xfh = req.headers['x-forwarded-host'] || ''
+        return send(200, PAGE('cache', `<meta property="og:url" content="http://${xfh}/">`), { 'X-Cache': 'HIT', Age: '42' })
+      }
+      case '/sm-app':
+        return send(200, PAGE('sourcemap', '<script src="/sm/app.js"></script>'))
+      case '/sm/app.js':
+        return send(200, 'function a(){return 1}\n//# sourceMappingURL=/sm/app.js.map', { 'Content-Type': 'application/javascript' })
+      case '/sm/app.js.map':
+        return send(200, JSON.stringify({ version: 3, sources: ['app.ts'], sourcesContent: ['const k="AKIAABCDEFGHIJKLMNOP";'] }), { 'Content-Type': 'application/json' })
+      case '/nosqli': {
+        const keys = [...url.searchParams.keys()]
+        if (keys.some((k) => /\[\$(ne|gt|regex)\]/.test(k))) return send(200, PAGE('nosql', 'all users: alice bob admin'))
+        return send(200, PAGE('nosql', 'one user: alice'))
+      }
+      case '/crlf': {
+        const v = url.searchParams.get('q') || ''
+        return send(200, /X-Peel-Crlf/i.test(v) ? 'X-Peel-Crlf: peel' : 'clean')
+      }
+      // ── v4.2：攻击面补强靶点 ──────────────────────────────────────
+      case '/ratelimit':
+        return send(200, PAGE('ratelimit', `ok ${url.searchParams.get('n') || 0}`))
+      case '/race': {
+        // 不做真并发计数；每次都 200，供竞态/并发探针统计成功份数
+        return send(200, JSON.stringify({ ok: true, ticket: url.searchParams.get('t') || 'none' }), { 'Content-Type': 'application/json' })
+      }
+      case '/hpp': {
+        // 取最后一个值回显（末值优先）
+        const vals = url.searchParams.getAll('q')
+        return send(200, PAGE('hpp', `last=${vals[vals.length - 1] || ''}`))
+      }
+      case '/dom-app.js':
+        return send(200, 'const u=location.hash; document.innerHTML=u; location.href=u;', { 'Content-Type': 'application/javascript' })
+      case '/dom-page':
+        return send(200, PAGE('dom', '<script src="/dom-app.js"></script>'))
+      case '/second-seed': {
+        state.seedValue = url.searchParams.get('mark') || state.seedValue
+        return send(200, PAGE('seed', 'ok'))
+      }
+      case '/second-list':
+        return send(200, PAGE('list', state.seedValue ? `record: ${state.seedValue}` : 'empty'))
+      case '/verb': {
+        const override = req.headers['x-http-method-override'] || ''
+        if (override === 'DELETE') return send(200, JSON.stringify({ deleted: true }), { 'Content-Type': 'application/json' })
+        return send(200, PAGE('verb', 'ok'))
+      }
+      case '/cloudflare-page':
+        return send(200, PAGE('cf', 'protected'), { Server: 'cloudflare', 'CF-Ray': 'peel-cf', 'CF-Cache-Status': 'HIT' })
+      case '/openapi.json':
+        return send(
+          200,
+          JSON.stringify({
+            openapi: '3.0.1',
+            info: { title: 'Fixture API', version: '1.0.0' },
+            security: [{ bearer: [] }],
+            components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+            paths: {
+              '/api/user': { get: { operationId: 'getUser', responses: { 200: { description: 'ok' } } } },
+              '/public': { get: { operationId: 'publicThing', security: [], responses: { 200: { description: 'ok' } } } },
+            },
+          }),
+          { 'Content-Type': 'application/json' },
+        )
 
       default:
         return send(404, PAGE('not found', 'nope'))
@@ -288,7 +442,8 @@ export async function startFixture({ port = 0, host = '127.0.0.1' } = {}) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}`) {
+const entryHref = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : ''
+if (entryHref && import.meta.url === entryHref) {
   const fx = await startFixture({ port: Number(process.env.PORT || 0) })
   console.log(`fixture listening on ${fx.base}`)
 }

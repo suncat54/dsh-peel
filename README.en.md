@@ -9,7 +9,7 @@
 [![ci](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml/badge.svg)](https://github.com/suncat54/dsh-peel/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D18-3c873a.svg)](package.json)
-[![tests](https://img.shields.io/badge/tests-163%20passing-brightgreen.svg)](#tests)
+[![tests](https://img.shields.io/badge/tests-188%20passing-brightgreen.svg)](#tests)
 
 </div>
 
@@ -27,11 +27,19 @@ A toolkit that breaks "security assessment within authorization" into reproducib
 | **Audit ledger** | One JSONL line per action, `hash = sha256(prev + body)`; `verify` detects edited, removed, or reordered lines | `lib/audit.js` |
 | **HTTP layer** | Zero-dependency client: cookie jar, gzip/br, proxy ( incl. CONNECT tunnel), redirect re-validation, body cap, UA rotation, jitter | `lib/http.js` |
 | **Recon** | DNS/subdomains (wordlist + crt.sh), fingerprinting, directory probing (404 baseline), JS endpoint/parameter/secret extraction; ports must be listed explicitly | `lib/recon.js` |
-| **Probes** | xss / sqli / ssrf / idor / authbypass / jwt / traversal / upload / openredirect / graphql / creds / headers — all "control group → conclusion" | `lib/probe.js` |
+| **Probes** | xss / sqli / ssrf / idor / authbypass / jwt / traversal / upload / openredirect / graphql / creds / headers / cors / csrf / clickjacking / hostheader / cachepoison / methods / sourcemap / ssti / nosqli / crlf — all "control group → conclusion" | `lib/probe.js` |
+| **nuclei engine** | Compatible with the common nuclei v2/v3 subset (http[], payloads/attack, matchers/extractors, interactsh-url); 41 built-in white-hat templates and can load an upstream `nuclei-templates` directory | `lib/nuclei.js` `lib/nuclei-pack.js` |
+| **Secret scanning** | 50+ product-prefix rules + high-entropy keyword rule; pages/JS/source maps/local repos; masked output, never verified or used | `lib/secrets.js` |
+| **Infrastructure posture** | DNS (SPF/DMARC/DKIM/CAA/AXFR/wildcard/DoH DNSSEC), TLS (protocol matrix/certificates/grading), .well-known (security.txt/OIDC/JWKS/MTA-STS) | `lib/dnsx.js` `lib/tlsx.js` `lib/wellknown.js` |
+| **Subdomain takeover** | CNAME chain resolution + 40 hosted-service fingerprints + unclaimed-page matching | `lib/takeover.js` |
+| **API audit** | OpenAPI/Swagger discovery and operation stats, anonymous checks against operations that declare auth, GraphQL introspection/suggestions | `lib/openapi.js` |
+| **Supply chain** | 8 manifest formats + curated advisory DB (optional OSV) + CycloneDX SBOM + lightweight SAST (JS/TS/Py/PHP/Java/Go) | `lib/sca.js` `lib/sast.js` |
+| **Compliance mapping** | Every finding mapped to OWASP Top 10 (2021), CWE and ASVS sections, with coverage | `lib/compliance.js` |
+| **One-command assessment** | `peel_assess` quick/standard/deep: recon→templates→posture→API→secrets→(deep) takeover/discovery→summary | `lib/workflow.js` |
 | **Fetch bridge** | Scrapling capability set: fetch (selector/markdown/cookies), crawl, extract, session, screenshot, status; falls back to the built-in client when Scrapling is absent | `lib/scrapling.js` + `python/` |
 | **REA bridge** | REA capability set: open/overview/list/strings/analyze/pseudo/xrefs/inspect/extract/web/bundle/triage/evidence; MCP protocol, no upstream code imported | `lib/rea.js` |
 | **Built-in RE** | PE/ELF/Mach-O/ZIP/APK/ASAR/DEX parsing: sections, imports/exports, dependencies, entropy, packers, strings and sensitive indicators; unpack; delegate to objdump/readelf/jadx | `lib/rev.js` |
-| **Template & dictionary scan** | 36 templates (exposure/panels/debug endpoints) + directory wordlist + backup permutations + parameter/method discovery; balanced rate limit by default (10 req/s, 8 concurrency); `intense` uncapped must be enabled explicitly | `lib/templates.js` + `lib/fuzz.js` |
+| **Template & dictionary scan** | 36 JSON templates + 41 nuclei-compatible templates (exposure/panels/debug/CVE) + directory wordlist + backup permutations + parameter/method discovery; balanced rate limit by default (10 req/s, 8 concurrency); `intense` uncapped must be enabled explicitly | `lib/templates.js` `lib/nuclei.js` + `lib/fuzz.js` |
 | **Echo exploitation** | LFI / command injection / SQLi UNION / SSTI / upload readback / XXE; `proofOnly` by default — proves existence only (fixed marker or single-line evidence), does not read business data; data extraction requires an explicit opt-out | `lib/exploit.js` |
 | **Evidence chain** | Every finding carries request/response summary, sha256, and a paste-ready replay curl | `lib/evidence.js` |
 | **Passive crawl / HAR import** | Follow same-origin links, robots, sitemap for real entry points; turn a Burp/DevTools HAR into a URL/parameter/endpoint list | `lib/crawler.js` `lib/har.js` |
@@ -50,7 +58,7 @@ In short: **other tools tell you "possibly vulnerable"; peel gives you the contr
 
 ## What it is not
 
-- It is a **self-built helper toolkit**: 36 templates, modest wordlists and fingerprints — far from a replacement for Nuclei/Burp/Xray. It suits quick authorized validation, evidence capture, and further development.
+- It is a **self-built helper toolkit**: 41 nuclei-compatible templates plus 36 JSON templates, modest wordlists and fingerprints — far from a replacement for the full Nuclei/Burp/Xray corpora. It suits quick authorized validation, evidence capture, and further development (you can also point it at the upstream `nuclei-templates` directory).
 - Fail-closed by default: `scopeMode=guard` sends **no request** without an authorization manifest; 10 req/s, 8 concurrency; `upload`/`creds` blocked by default; `proofOnly` on by default. `open` / `intense` / `safeOnly=false` all require explicit opt-in and are flagged by `peel audit-config`.
 - No DoS, no social engineering, no large-scale credential stuffing orchestration — these are not in the default capability set.
 - It does not judge authorization for you. The `authorization` block in `peel.scope.json` is your own commitment; the tool only makes it **executable, expirable, and auditable**.
@@ -62,7 +70,7 @@ In short: **other tools tell you "possibly vulnerable"; peel gives you the contr
 ```bash
 git clone https://github.com/suncat54/dsh-peel.git
 cd dsh-peel
-npm test          # 163 offline tests, local fixture, no external network
+npm test          # 188 offline tests, local fixture, no external network
 node bin/peel.js init --host your-target.example
 node bin/peel.js doctor
 ```
@@ -117,12 +125,19 @@ plugin_manager  action=install_bundle  target="C:\\path\\to\\dsh-peel"
 | `peel_scope` | `show` / `check <url>` / `init` / `validate` |
 | `peel_recon` | `fingerprint` / `subdomains` / `crtsh` / `dirs` / `assets` / `ports` / `origin` |
 | `peel_probe` | Run one or more checks; return findings + evidence and persist them |
+| `peel_assess` | One-command read-only assessment: `quick` / `standard` / `deep` |
+| `peel_nuclei` | nuclei-compatible templates: built-in pack + external YAML directory |
+| `peel_secrets` | Page/JS/repo/text secret scanning (masked, never verified) |
+| `peel_posture` | DNS / TLS / .well-known posture |
+| `peel_takeover` | Subdomain takeover detection |
+| `peel_api` | OpenAPI / GraphQL audit |
+| `peel_supply` | SCA + SBOM + SAST |
 | `peel_fetch` | Scrapling set: `fetch`/`crawl`/`extract`/`session`/`screenshot`/`status` (falls back to built-in HTTP) |
 | `peel_rea` | REA set: `tools`/`manifest`/`open`/`overview`/`list`/`strings`/`analyze`/`pseudo`/`xrefs`/`inspect`/`extract`/`web`/`bundle`/`triage`/`evidence`/`call` |
 | `peel_scan` | Template library + directory brute force + parameter/method discovery |
 | `peel_exploit` | `lfi`/`cmdi`/`sqli`/`ssti`/`upload`/`xxe` echo exploitation (proof-only by default) |
 | `peel_rev` | Built-in RE: PE/ELF/Mach-O/ZIP/APK/ASAR/DEX |
-| `peel_toggle` | Runtime switches: templates/fuzz/exploit/rea/scrapling/preset |
+| `peel_toggle` | Runtime switches: templates/nuclei/fuzz/exploit/secrets/sca/sast/rea/scrapling/preset |
 | `peel_crawl` | Passive crawl: same-origin BFS + robots/sitemap + form/endpoint extraction |
 | `peel_import` | HAR import: URL/host/parameter/endpoint list |
 | `peel_audit` | Config baseline review (fail-closed, rate limit, credentials) |
@@ -269,7 +284,7 @@ dsh-peel/
 │   ├── runtime.js          # assembly facade (shared by plugin and CLI)
 │   └── util.js             # pure functions: hash/match/rate-limit/atomic-write/redact
 ├── python/peel_scrapling/   # optional worker (stdlib works; Scrapling enhances)
-├── test/                    # 163 offline tests + built-in fixture
+├── test/                    # 188 offline tests + built-in fixture
 ├── docs/                    # architecture, CLI, config, scope, reuse, plugin API
 ├── examples/                # scope / config / cordis patch samples
 └── .github/                 # CI, release, issue templates
@@ -288,6 +303,8 @@ Tests ship with a deliberately vulnerable fixture (`test/fixture-server.mjs`) co
 **No external network and no real asset required.**
 
 ## License & compliance
+
+> Capability map, upstream references and roadmap: [docs/REFERENCES.md](./docs/REFERENCES.md).
 
 This repo is **MIT**. Third parties are used only at the process/protocol boundary; no code is copied:
 
